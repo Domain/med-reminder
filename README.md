@@ -1,6 +1,7 @@
 # 记得吃药 · med-reminder
 
 [![Android](https://github.com/Domain/med-reminder/actions/workflows/android.yml/badge.svg)](https://github.com/Domain/med-reminder/actions/workflows/android.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3DDC97.svg)](LICENSE)
 
 一个解决「**我到底吃没吃药**」的原生 Android 用药提醒 App。
 
@@ -101,6 +102,14 @@ git tag -a v1.4 -m "记得吃药 v1.4" && git push origin v1.4
 ### 关于小米手环
 
 手环是 RTOS，装不了第三方 App。可行且稳的方式是**通知镜像**：小米运动健康 → 设备 → 通知与来电 → 应用通知 → 打开「记得吃药」。App 使用闹钟类高优先级通知，手环会震动并显示药名，看一眼后回手机点「已吃了」。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 Domain
+
+可以自由使用、修改、再发布（含商用），只需保留版权与许可声明，作者不承担任何责任。App 内「我的 → 关于」也能看到作者、许可证全文与仓库地址。
+
+> 免责声明：本项目只做**服药提醒与记录**，不提供任何医疗建议，也不替代医嘱。剂量、频次与停药时机请以医生或药师的意见为准。
 
 ## 状态
 

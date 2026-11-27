@@ -985,8 +985,27 @@ class MainActivity : Activity() {
             }
         }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
 
+        /* ---- 关于 / 作者声明 ---- */
+        g = group("关于")
+        row2(g, "记得吃药", "版本 ${appVersion()} · MIT License", null, first = true)
+        row2(g, "作者", "© 2026 Domain", null)
+
+        val repoRow = row2(g, "源码仓库", REPO_URL.removePrefix("https://"), null)
+        repoRow.isClickable = true
+        repoRow.setOnClickListener { openUrl(REPO_URL) }
+
+        val licRow = row2(g, "开源协议", "MIT · 点击查看全文", null)
+        licRow.isClickable = true
+        licRow.setOnClickListener { showLicense() }
+
         content.addView(
-            tv("记得吃药 ${appVersion()} · 数据保存在本机\n提醒依赖系统闹钟，请勿在电池优化中限制本应用", 11f, C.muted)
+            tv("本应用仅用于服药提醒与记录，不提供任何医疗建议；具体用药方案请遵医嘱。", 11.5f, C.muted)
+                .apply { setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(4), dp(2), dp(4), 0) },
+            lp(MATCH, WRAP, 0f, 0, dp(14), 0, 0)
+        )
+
+        content.addView(
+            tv("© 2026 Domain · MIT License\n数据保存在本机，提醒依赖系统闹钟\n请勿在电池优化中限制本应用", 11f, C.muted)
                 .apply { gravity = Gravity.CENTER; setLineSpacing(dp(4).toFloat(), 1f) },
             lp(MATCH, WRAP, 0f, 0, dp(22), 0, 0)
         )
@@ -1500,6 +1519,32 @@ class MainActivity : Activity() {
     }
 
     /* ======================= 系统跳转 ======================= */
+
+    private val REPO_URL = "https://github.com/Domain/med-reminder"
+
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { toast("没有可用的浏览器") }
+    }
+
+    private fun showLicense() {
+        val text = runCatching {
+            resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() }
+        }.getOrDefault("MIT License\n\nCopyright (c) 2026 Domain")
+        val body = TextView(this).apply {
+            setText(text)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(C.text2)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        val sv = ScrollView(this).apply { addView(body, lp(MATCH, WRAP)) }
+        AlertDialog.Builder(this)
+            .setTitle("MIT License")
+            .setView(sv)
+            .setPositiveButton("知道了", null)
+            .show()
+    }
 
     private fun openAppSettings() {
         runCatching {
