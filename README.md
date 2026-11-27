@@ -1,5 +1,7 @@
 # 记得吃药 · med-reminder
 
+[![Android](https://github.com/Domain/med-reminder/actions/workflows/android.yml/badge.svg)](https://github.com/Domain/med-reminder/actions/workflows/android.yml)
+
 一个解决「**我到底吃没吃药**」的原生 Android 用药提醒 App。
 
 大多数闹钟式提醒的问题不是忘了吃，而是**提醒响过就结束了**：响的时候药不在身边，等回到家提醒已经消失，于是要么漏服，要么吃完又吃一次。这个 App 的核心是**未确认就持续打扰**——只有你点了「已吃了 / 推迟 / 跳过」它才停。
@@ -59,6 +61,22 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 ```
 
 用 Android Studio 打开 `android/` 目录也可以直接构建。
+
+## 用 CI 打包（推荐，不需要本地 Android 环境）
+
+仓库带 GitHub Actions 工作流（`.github/workflows/android.yml`），push 到 `main`、提 PR 或手动触发都会自动编译：
+
+1. 打开 [Actions → Android](https://github.com/Domain/med-reminder/actions/workflows/android.yml)
+2. 点进最新一次成功的 run
+3. 页面底部 **Artifacts** → 下载 `med-reminder-debug-apk`（内含 `.apk`，安装前需解压）
+
+打 tag 会自动发 Release 并附上 APK：
+
+```bash
+git tag v1.2 && git push origin v1.2
+```
+
+> 产物是 debug 签名（`Android debug` 证书），可以直接安装，也可用于覆盖升级；上架应用商店需要自己配 release keystore。
 
 ## 装上之后（小米 / MIUI 必做）
 
