@@ -13,6 +13,9 @@ android/.idea/
 *.jks
 *.keystore
 
+# 固定 debug 签名（仅调试用，CI 与本地共用，保证包能互相覆盖升级）
+!android/keystore/debug.jks
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

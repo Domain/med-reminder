@@ -76,7 +76,9 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 git tag v1.2 && git push origin v1.2
 ```
 
-> 产物是 debug 签名（`Android debug` 证书），可以直接安装，也可用于覆盖升级；上架应用商店需要自己配 release keystore。
+> 产物是 debug 签名，证书固定为仓库内的 `android/keystore/debug.jks`（口令 `android`，**仅供调试**）。本地构建和 CI 共用这一份 key，所以任意两轮构建出来的包都能互相覆盖升级。上架应用商店请另外配置 release keystore 与 secrets。
+>
+> 注意：v1.1 及更早的包是用你本机自动生成的 debug key 签的，与这份 key 不同，换成 CI 包时需要**先卸载一次**（本地 SharedPreferences 里的记录会清空）。
 
 ## 装上之后（小米 / MIUI 必做）
 
