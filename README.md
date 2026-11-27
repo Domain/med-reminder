@@ -48,12 +48,11 @@ android/app/src/main/java/com/medreminder/app/
 
 ## 构建
 
-需要 JDK 17 与 Android SDK（platform 34 + build-tools 34.0.0）。
+需要 JDK 17 与 Android SDK（platform 34 + build-tools 34.0.0）。Gradle Wrapper 已随仓库提交，无需预装 Gradle。
 
 ```bash
-cd android
-# 仓库未提交 gradle-wrapper.jar（二进制），首次构建先生成 wrapper，或直接用本机 gradle 8.7
-gradle wrapper --gradle-version 8.7
+git clone https://github.com/Domain/med-reminder.git
+cd med-reminder/android
 echo "sdk.dir=/path/to/Android/sdk" > local.properties
 ./gradlew assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
