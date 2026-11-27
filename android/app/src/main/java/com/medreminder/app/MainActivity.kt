@@ -48,6 +48,9 @@ class MainActivity : Activity() {
     private lateinit var navBar: LinearLayout
     private lateinit var scroller: ScrollView
 
+    private val REQ_EXPORT = 9001
+    private val REQ_IMPORT = 9002
+
     private var tab = "today"
     private var month: YearMonth = YearMonth.now()
     private var selDay: LocalDate = LocalDate.now()
@@ -938,14 +941,33 @@ class MainActivity : Activity() {
             setOnClickListener { testAlarm() }
         }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
 
-        g = group("数据")
-        g.addView(blockBtn("导出备份到剪贴板", C.text, C.surface2, C.line).apply {
+        g = group("数据备份")
+        row2(g, "导出备份文件", "含药品、记录与设置，可换机恢复", null, first = true)
+        g.addView(blockBtn("导出到文件", C.onMint, C.mint).apply {
+            setOnClickListener { exportToFile(false) }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(8)))
+        g.addView(blockBtn("从文件恢复", C.text, C.surface2, C.line).apply {
+            setOnClickListener { importFromFile() }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(8)))
+
+        if (Store.hasBrokenBackup()) {
+            g.addView(
+                tv("上次启动时数据解析失败，原始内容已留存，可导出后人工抢救。", 11.5f, C.red)
+                    .apply { setLineSpacing(dp(3).toFloat(), 1f) },
+                lp(MATCH, WRAP, 0f, 0, 0, 0, dp(6))
+            )
+            g.addView(blockBtn("导出上次损坏的数据", C.amber, Color.TRANSPARENT, shade(C.amber, 60)).apply {
+                setOnClickListener { exportToFile(true) }
+            }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(10)))
+        }
+
+        g.addView(blockBtn("导出到剪贴板", C.text2, C.surface2, C.line).apply {
             setOnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("med-backup", Store.exportJson()))
-                toast("备份 JSON 已复制")
+                cm.setPrimaryClip(ClipData.newPlainText("med-backup", Store.exportBackup()))
+                toast("备份 JSON 已复制到剪贴板")
             }
-        }, lp(MATCH, WRAP, 0f, 0, dp(10), 0, dp(8)))
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(8)))
         g.addView(blockBtn("恢复演示数据", C.text, C.surface2, C.line).apply {
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
@@ -964,7 +986,7 @@ class MainActivity : Activity() {
         }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
 
         content.addView(
-            tv("记得吃药 1.0 · 数据保存在本机\n提醒依赖系统闹钟，请勿在电池优化中限制本应用", 11f, C.muted)
+            tv("记得吃药 ${appVersion()} · 数据保存在本机\n提醒依赖系统闹钟，请勿在电池优化中限制本应用", 11f, C.muted)
                 .apply { gravity = Gravity.CENTER; setLineSpacing(dp(4).toFloat(), 1f) },
             lp(MATCH, WRAP, 0f, 0, dp(22), 0, 0)
         )
@@ -1401,6 +1423,80 @@ class MainActivity : Activity() {
     private fun afterChange() {
         Alarms.reconcile(this)
         render()
+    }
+
+    /* ======================= 备份文件 ======================= */
+
+    private var exportBroken = false
+
+    private fun appVersion(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2"
+    }.getOrDefault("1.2")
+
+    private fun backupFileName(broken: Boolean): String {
+        val d = LocalDate.now().toString().replace("-", "")
+        val t = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HHmm"))
+        return "med-reminder-$d-$t" + (if (broken) "-broken" else "") + ".json"
+    }
+
+    private fun exportToFile(broken: Boolean) {
+        exportBroken = broken
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, backupFileName(broken))
+        }
+        runCatching { startActivityForResult(i, REQ_EXPORT) }
+            .onFailure { toast("没有可用的文件选择器，请用剪贴板导出") }
+    }
+
+    private fun importFromFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+        runCatching { startActivityForResult(i, REQ_IMPORT) }
+            .onFailure { toast("没有可用的文件选择器") }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_EXPORT -> {
+                val text = (if (exportBroken) Store.brokenBackup() else Store.exportBackup()) ?: ""
+                if (text.isEmpty()) { toast("没有可导出的内容"); return }
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("无法写入所选位置")
+                }.onSuccess {
+                    val kb = Math.max(1, text.toByteArray(Charsets.UTF_8).size / 1024)
+                    toast("已导出 $kb KB")
+                }.onFailure { toast("导出失败：" + (it.message ?: "未知错误")) }
+            }
+            REQ_IMPORT -> {
+                val text = runCatching {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()
+                if (text.isNullOrBlank()) { toast("读取文件失败"); return }
+                AlertDialog.Builder(this)
+                    .setTitle("从备份恢复")
+                    .setMessage("将用文件内容覆盖当前全部药品、记录与设置，确定继续？")
+                    .setPositiveButton("覆盖恢复") { _, _ ->
+                        runCatching { Store.importBackup(text) }
+                            .onSuccess {
+                                afterChange()
+                                toast("已恢复 ${it.first} 种药品、${it.second} 条记录")
+                            }
+                            .onFailure { toast("恢复失败：" + (it.message ?: "文件格式不对")) }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
     }
 
     /* ======================= 系统跳转 ======================= */

@@ -81,6 +81,8 @@ object Store {
     val TF: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     val WEEK = listOf("日", "一", "二", "三", "四", "五", "六")
     const val PREF = "medreminder_data"
+    const val KEY_BROKEN = "data_broken"
+    const val KEY_BROKEN_AT = "data_broken_at"
 
     private lateinit var prefs: SharedPreferences
 
@@ -102,8 +104,10 @@ object Store {
     fun init(ctx: Context) {
         if (loaded) return
         prefs = ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        load()
+        // 必须先置位：load() 内部（首次播种、损坏兜底）要调用 save()，
+        // 而 save() 在 loaded=false 时直接 return，否则这些状态永远落不了盘
         loaded = true
+        load()
     }
 
     /* ---------------- 序列化 ---------------- */
@@ -147,57 +151,128 @@ object Store {
     private fun load() {
         val raw = prefs.getString("data", null)
         if (raw == null) { seed(); save(); return }
-        runCatching {
-            val root = JSONObject(raw)
-            val ma = root.optJSONArray("meds") ?: JSONArray()
-            for (i in 0 until ma.length()) {
-                val o = ma.getJSONObject(i)
-                meds.add(Med(
-                    id = o.optString("id"), name = o.optString("name"),
-                    strength = o.optString("strength"), form = o.optString("form", "片剂"),
-                    purpose = o.optString("purpose"), doseAmount = o.optDouble("doseAmount", 1.0),
-                    doseUnit = o.optString("doseUnit", "片"), stock = o.optDouble("stock", 0.0),
-                    lowStock = o.optDouble("lowStock", 6.0), expiry = o.optString("expiry"),
-                    food = o.optString("food", "饭后"), color = o.optInt("color", 0xFF4C9AFF.toInt()),
-                    notes = o.optString("notes"), schedType = o.optString("schedType", "daily"),
-                    times = mutableListOf<String>().also { list ->
-                        o.optJSONArray("times")?.let { a -> for (j in 0 until a.length()) list.add(a.getString(j)) }
-                        if (list.isEmpty()) list.add("08:00")
-                    },
-                    weekdays = mutableListOf<Int>().also { list ->
-                        o.optJSONArray("weekdays")?.let { a -> for (j in 0 until a.length()) list.add(a.getInt(j)) }
-                    },
-                    intervalDays = o.optInt("intervalDays", 2), everyHours = o.optInt("everyHours", 8),
-                    startTime = o.optString("startTime", "08:00"), startDate = o.optString("startDate"),
-                    endDate = o.optString("endDate"), archived = o.optBoolean("archived", false),
-                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                ))
-            }
-            val la = root.optJSONArray("logs") ?: JSONArray()
-            for (i in 0 until la.length()) {
-                val o = la.getJSONObject(i)
-                logs.add(DoseLog(
-                    id = o.optString("id"), medId = o.optString("medId"), key = o.optString("key"),
-                    plannedAt = o.optLong("plannedAt"), takenAt = o.optLong("takenAt"),
-                    status = o.optString("status", "taken"), amount = o.optDouble("amount", 1.0),
-                    source = o.optString("source", "app"), note = o.optString("note")
-                ))
-            }
-            root.optJSONObject("snoozes")?.let { o ->
-                o.keys().forEach { k -> snoozes[k] = o.optLong(k) }
-            }
-            nagMin = root.optInt("nagMin", 5)
-            escalate = root.optBoolean("escalate", true)
-            sound = root.optBoolean("sound", true)
-            vibrate = root.optBoolean("vibrate", true)
-            quiet = root.optBoolean("quiet", false)
-            quietStart = root.optString("quietStart", "23:30")
-            quietEnd = root.optString("quietEnd", "07:00")
-            catchupHours = root.optInt("catchupHours", 12)
-        }.onFailure {
+        val ok = runCatching { applyState(JSONObject(raw)) }.isSuccess
+        if (!ok) {
+            // 解析失败绝不静默覆盖：原始串先留一份，设置页可以导出抢救
+            prefs.edit()
+                .putString(KEY_BROKEN, raw)
+                .putLong(KEY_BROKEN_AT, System.currentTimeMillis())
+                .apply()
             meds.clear(); logs.clear(); snoozes.clear(); seed(); save()
         }
     }
+
+    /** 把 root 读进内存（药品 / 记录 / 推迟 / 设置）；结构异常就抛异常，由调用方决定如何兜底 */
+    private fun applyState(
+        root: JSONObject,
+        intoMed: MutableList<Med> = meds,
+        intoLog: MutableList<DoseLog> = logs,
+        intoSnooze: MutableMap<String, Long> = snoozes
+    ) {
+        intoMed.clear(); intoLog.clear(); intoSnooze.clear()
+
+        val ma = root.optJSONArray("meds") ?: JSONArray()
+        for (i in 0 until ma.length()) {
+            val o = ma.getJSONObject(i)
+            intoMed.add(Med(
+                id = o.optString("id"), name = o.optString("name"),
+                strength = o.optString("strength"), form = o.optString("form", "片剂"),
+                purpose = o.optString("purpose"), doseAmount = o.optDouble("doseAmount", 1.0),
+                doseUnit = o.optString("doseUnit", "片"), stock = o.optDouble("stock", 0.0),
+                lowStock = o.optDouble("lowStock", 6.0), expiry = o.optString("expiry"),
+                food = o.optString("food", "饭后"), color = o.optInt("color", 0xFF4C9AFF.toInt()),
+                notes = o.optString("notes"), schedType = o.optString("schedType", "daily"),
+                times = mutableListOf<String>().also { list ->
+                    o.optJSONArray("times")?.let { a -> for (j in 0 until a.length()) list.add(a.getString(j)) }
+                    if (list.isEmpty()) list.add("08:00")
+                },
+                weekdays = mutableListOf<Int>().also { list ->
+                    o.optJSONArray("weekdays")?.let { a -> for (j in 0 until a.length()) list.add(a.getInt(j)) }
+                },
+                intervalDays = o.optInt("intervalDays", 2), everyHours = o.optInt("everyHours", 8),
+                startTime = o.optString("startTime", "08:00"), startDate = o.optString("startDate"),
+                endDate = o.optString("endDate"), archived = o.optBoolean("archived", false),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            ))
+        }
+
+        val la = root.optJSONArray("logs") ?: JSONArray()
+        for (i in 0 until la.length()) {
+            val o = la.getJSONObject(i)
+            intoLog.add(DoseLog(
+                id = o.optString("id"), medId = o.optString("medId"), key = o.optString("key"),
+                plannedAt = o.optLong("plannedAt"), takenAt = o.optLong("takenAt"),
+                status = o.optString("status", "taken"), amount = o.optDouble("amount", 1.0),
+                source = o.optString("source", "app"), note = o.optString("note")
+            ))
+        }
+
+        root.optJSONObject("snoozes")?.let { o ->
+            o.keys().forEach { k -> intoSnooze[k] = o.optLong(k) }
+        }
+
+        // 设置：新格式嵌在 settings 里，旧格式平铺在根节点，两种都认
+        val st = root.optJSONObject("settings") ?: root
+        nagMin = st.optInt("nagMin", nagMin)
+        escalate = st.optBoolean("escalate", escalate)
+        sound = st.optBoolean("sound", sound)
+        vibrate = st.optBoolean("vibrate", vibrate)
+        quiet = st.optBoolean("quiet", quiet)
+        quietStart = st.optString("quietStart", quietStart)
+        quietEnd = st.optString("quietEnd", quietEnd)
+        catchupHours = st.optInt("catchupHours", catchupHours)
+    }
+
+    /* ---------------- 备份 / 恢复 ---------------- */
+
+    /** 完整备份：药品 + 记录 + 推迟 + 设置，用于换机或抢救 */
+    fun exportBackup(): String {
+        val root = JSONObject()
+        root.put("app", "med-reminder")
+        root.put("schema", 2)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("meds", JSONArray().also { arr -> meds.forEach { arr.put(medJson(it)) } })
+        root.put("logs", JSONArray().also { arr -> logs.forEach { arr.put(logJson(it)) } })
+        root.put("snoozes", JSONObject().also { o -> snoozes.forEach { (k, v) -> o.put(k, v) } })
+        root.put("settings", JSONObject().apply {
+            put("nagMin", nagMin); put("escalate", escalate)
+            put("sound", sound); put("vibrate", vibrate); put("quiet", quiet)
+            put("quietStart", quietStart); put("quietEnd", quietEnd); put("catchupHours", catchupHours)
+        })
+        return root.toString(2)
+    }
+
+    /**
+     * 从备份字符串恢复，覆盖当前数据。
+     * 先完整解析到临时容器再落库，解析失败不会破坏现有数据。
+     * @return Pair(恢复的药品数, 记录数)
+     */
+    fun importBackup(text: String): Pair<Int, Int> {
+        val root = JSONObject(text)
+        if (!root.has("meds") && !root.has("logs")) {
+            throw IllegalArgumentException("不是记得吃药的备份文件")
+        }
+        val tm = mutableListOf<Med>()
+        val tl = mutableListOf<DoseLog>()
+        val ts = mutableMapOf<String, Long>()
+        applyState(root, tm, tl, ts)
+        if (tm.isEmpty() && tl.isEmpty()) {
+            throw IllegalArgumentException("备份里没有药品或记录")
+        }
+        meds.clear(); meds.addAll(tm)
+        logs.clear(); logs.addAll(tl)
+        snoozes.clear(); snoozes.putAll(ts)
+        save()
+        return meds.count { !it.archived } to logs.size
+    }
+
+    fun hasBrokenBackup(): Boolean = !prefs.getString(KEY_BROKEN, null).isNullOrEmpty()
+
+    fun brokenBackup(): String? = prefs.getString(KEY_BROKEN, null)
+
+    fun brokenBackupAt(): Long = prefs.getLong(KEY_BROKEN_AT, 0L)
+
+    fun forgetBrokenBackup() { prefs.edit().remove(KEY_BROKEN).remove(KEY_BROKEN_AT).apply() }
 
     fun exportJson(): String {
         val root = JSONObject()
