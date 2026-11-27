@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FF3DDC97</item>
+        <item name="android:colorPrimaryDark">#FF080B10</item>
+        <item name="android:colorAccent">#FF3DDC97</item>
+        <item name="android:windowBackground">#FF080B10</item>
+        <item name="android:textColorPrimary">#FFE9F0F8</item>
+        <item name="android:textColorSecondary">#FF8A9AAD</item>
+        <item name="android:navigationBarColor">#FF080B10</item>
+        <item name="android:statusBarColor">#FF080B10</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="NagTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FF3DDC97</item>
+        <item name="android:windowBackground">#FF070A0E</item>
+        <item name="android:textColorPrimary">#FFFFFFFF</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:statusBarColor">#FF070A0E</item>
+        <item name="android:navigationBarColor">#FF070A0E</item>
+    </style>
+</resources>

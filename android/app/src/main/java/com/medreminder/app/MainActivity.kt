@@ -1,0 +1,1434 @@
+package com.medreminder.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
+
+class MainActivity : Activity() {
+
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    private lateinit var content: LinearLayout
+    private lateinit var navBar: LinearLayout
+    private lateinit var scroller: ScrollView
+
+    private var tab = "today"
+    private var month: YearMonth = YearMonth.now()
+    private var selDay: LocalDate = LocalDate.now()
+
+    private val ticker = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            render()
+            ticker.postDelayed(this, 30_000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        Notifier.ensureChannels(this)
+        window.statusBarColor = C.bg
+        window.navigationBarColor = C.bg
+        buildRoot()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Store.init(this)
+        render()
+        Alarms.reconcile(this)
+        ticker.removeCallbacks(tick)
+        ticker.postDelayed(tick, 30_000)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ticker.removeCallbacks(tick)
+    }
+
+    private fun buildRoot() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(C.bg)
+        }
+        scroller = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(28))
+        }
+        scroller.addView(content)
+        navBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(C.bgSoft)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+        root.addView(scroller, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(vline(C.line), LinearLayout.LayoutParams(MATCH, dp(1)))
+        root.addView(navBar, LinearLayout.LayoutParams(MATCH, dp(64)))
+        setContentView(root)
+    }
+
+    /* ======================= 渲染 ======================= */
+
+    private fun render() {
+        if (!::content.isInitialized) return
+        val y = if (::scroller.isInitialized) scroller.scrollY else 0
+        content.removeAllViews()
+        when (tab) {
+            "today" -> buildToday()
+            "meds" -> buildMeds()
+            "logs" -> buildLogs()
+            "shop" -> buildShop()
+            "settings" -> buildSettings()
+        }
+        buildNav()
+        scroller.post { scroller.scrollTo(0, y) }
+    }
+
+    private fun buildNav() {
+        navBar.removeAllViews()
+        val items = listOf(
+            Triple("today", R.drawable.ic_tab_today, "今天"),
+            Triple("meds", R.drawable.ic_tab_meds, "药品"),
+            Triple("logs", R.drawable.ic_tab_logs, "记录"),
+            Triple("shop", R.drawable.ic_tab_shop, "购药"),
+            Triple("settings", R.drawable.ic_tab_settings, "我的")
+        )
+        val pending = Store.pendingDoses().size
+        for ((id, icon, label) in items) {
+            val on = tab == id
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+            }
+            val img = ImageView(this).apply {
+                setImageResource(icon)
+                setColorFilter(if (on) C.mint else C.muted)
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            }
+            item.addView(img)
+            val labelRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            labelRow.addView(tv(label, 10.5f, if (on) C.mint else C.muted))
+            if (id == "today" && pending > 0) {
+                labelRow.addView(tv("$pending", 9f, Color.WHITE, true).apply {
+                    setPadding(dp(4), 0, dp(4), 0)
+                    background = roundBg(C.red, 999)
+                }, lp(WRAP, WRAP, 0f, 4, 0, 0, 0))
+            }
+            item.addView(labelRow, lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+            item.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
+            item.setOnClickListener { tab = id; render(); scroller.scrollTo(0, 0) }
+            navBar.addView(item)
+        }
+    }
+
+    /* ======================= 今天 ======================= */
+
+    private fun buildToday() {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        val doses = Store.dosesFor(today)
+        val st = Store.dayStats(today, now) ?: DayStat(0, 0, 0, 0, 0, 0)
+        val pending = Store.pendingDoses(now)
+        val next = Store.nextDose(now)
+        val s7 = Store.stats7(now)
+
+        header(
+            "${today.monthValue}月${today.dayOfMonth}日 周${Store.WEEK[today.dayOfWeek.value % 7]}",
+            greeting(), "补记"
+        ) { quickLogDialog(null) }
+
+        val hero = card(20).apply { setPadding(dp(16), dp(18), dp(16), dp(18)) }
+        val hr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val pct = if (st.total > 0) st.taken * 100 / st.total else 0
+        val ringSize = 96
+        val ringBox = FrameLayout(this)
+        ringBox.addView(
+            RingView(this).apply { progress = pct / 100f },
+            FrameLayout.LayoutParams(dp(ringSize), dp(ringSize))
+        )
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        center.addView(
+            tv("$pct%", 20f, C.text, true).apply {
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                // 圆环内径有限：字号在 13~20sp 之间自适应，避免 100% 这类三位数压到环上
+                setAutoSizeTextTypeUniformWithConfiguration(
+                    13, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(64), WRAP)
+            }
+        )
+        center.addView(tv("今日", 10.5f, C.muted), lp(WRAP, WRAP, 0f, 0, 1, 0, 0))
+        ringBox.addView(center, FrameLayout.LayoutParams(dp(ringSize), dp(ringSize)))
+        hr.addView(ringBox)
+
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(tv("今天已服 ${st.taken} / ${st.total} 剂", 15f, C.text2))
+        val nextRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, 0)
+        }
+        if (next != null) {
+            nextRow.addView(View(this).apply { background = roundBg(next.med.color, 999) }, lp(dp(7), dp(7)))
+            nextRow.addView(
+                tv(
+                    (if (Store.statusOf(next) == "pending") "待服 " else "下次 ") +
+                            "${next.time.format(Store.TF)} · ${next.med.name}", 13f, C.text
+                ).apply { maxLines = 1 }, lp(0, WRAP, 1f, 6, 0, 0, 0)
+            )
+        } else {
+            nextRow.addView(tv(if (st.total > 0) "今天的用药计划已全部处理" else "还没有添加药品", 13f, C.muted))
+        }
+        info.addView(nextRow)
+        info.addView(
+            tv("近 7 天依从率 ${s7.rate}% · 连续达标 ${s7.streak} 天", 11.5f, C.muted),
+            lp(WRAP, WRAP, 0f, 0, 6, 0, 0)
+        )
+        hr.addView(info, lp(0, WRAP, 1f, 16, 0, 0, 0))
+        hero.addView(hr)
+        content.addView(hero, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
+
+        /* 上次服药 —— 直接回答"我到底吃了没" */
+        val last = Store.lastTakenToday(now)
+        val lastCard = card(12).apply { setPadding(dp(14), dp(10), dp(14), dp(10)) }
+        val lr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        lr.addView(tv("上次服药", 11.5f, C.muted))
+        if (last != null) {
+            val med = Store.getMed(last.medId)
+            val t = Instant.ofEpochMilli(last.takenAt).atZone(ZoneId.systemDefault()).toLocalTime().format(Store.TF)
+            lr.addView(tv(t, 15f, C.text, true), lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+            lr.addView(tv(med?.name ?: "已删除药品", 12f, C.text2).apply { maxLines = 1 }, lp(WRAP, WRAP, 1f, 8, 0, 0, 0))
+        } else {
+            lr.addView(tv("今天还没有记录", 12.5f, C.muted), lp(0, WRAP, 1f, 8, 0, 0, 0))
+        }
+        lr.addView(actionBtn("补记", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener { quickLogDialog(null) }
+        })
+        lastCard.addView(lr)
+        content.addView(lastCard, lp(MATCH, WRAP, 0f, 0, 0, 0, 4))
+
+        if (pending.isNotEmpty()) {
+            sectionTitle("待你确认", "${pending.size} 剂")
+            pending.forEach { content.addView(pendingCard(it)) }
+        }
+
+        if (st.missed > 0) {
+            val n = card(12, shade(C.amber, 22), shade(C.amber, 60)).apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            n.addView(tv("${st.missed} 次未记录", 13f, C.amber, true))
+            n.addView(tv("可能已漏服，可在下方计划里补记", 12f, C.text2), lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+            content.addView(n, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+        }
+
+        val shop = Store.purchaseList()
+        if (shop.isNotEmpty()) {
+            val (m, info) = shop.first()
+            val reason = when {
+                info.expired -> "已过期 ${-info.expDays!!} 天"
+                info.expiring && !info.low -> "${info.expDays} 天后过期"
+                info.out -> "已经吃完了"
+                else -> "只剩 ${Store.fmtStock(m.stock)}${m.doseUnit}，约 ${daysText(info)}的量"
+            }
+            val n = card(12, shade(C.blue, 22), shade(C.blue, 60)).apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(tv("该买药了", 13f, C.blue, true))
+            col.addView(tv("${m.name} · $reason", 12f, C.text2).apply { maxLines = 2 }, lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+            r.addView(col, lp(0, WRAP, 1f))
+            r.addView(actionBtn(if (shop.size > 1) "去补货 ${shop.size}" else "去补货", C.blue, shade(C.blue, 40)).apply {
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                setOnClickListener { tab = "shop"; render(); scroller.scrollTo(0, 0) }
+            }, lp(WRAP, WRAP, 0f, 10, 0, 0, 0))
+            n.addView(r)
+            content.addView(n, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+        }
+
+        sectionTitle("今日用药计划", "${doses.size} 剂")
+        if (doses.isEmpty()) {
+            content.addView(emptyBox("今天没有用药安排", "去「药品」里添加药品和提醒时间"))
+        } else {
+            val tl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            doses.forEach { tl.addView(doseRow(it, now)) }
+            content.addView(tl)
+        }
+
+        val prn = Store.activeMeds().filter { it.schedType == "prn" }
+        if (prn.isNotEmpty()) {
+            sectionTitle("按需用药", "点了就记账扣库存")
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            prn.forEach { m ->
+                val chipBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    background = roundBg(C.surface, 12, C.line)
+                    isClickable = true
+                    setOnClickListener {
+                        Store.manualLog(m.id, System.currentTimeMillis(), m.doseAmount, "按需服用")
+                        toast("已记录 ${m.name}")
+                        afterChange()
+                    }
+                }
+                chipBox.addView(View(this).apply { background = roundBg(m.color, 3) }, lp(dp(8), dp(8)))
+                chipBox.addView(tv(m.name, 13f, C.text2), lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+                row.addView(chipBox, lp(WRAP, WRAP, 0f, 0, 0, 8, 0))
+            }
+            hs.addView(row)
+            content.addView(hs)
+        }
+
+        val tip = card(14).apply { setPadding(dp(14), dp(13), dp(14), dp(13)) }
+        tip.addView(tv("为什么关掉通知还会响？", 13f, C.text, true))
+        tip.addView(
+            tv(
+                "未确认的剂次不会消失：每 ${Store.nagMin} 分钟再提醒一次，超时越久越频繁。点「已吃了」才会停。",
+                12.5f, C.muted
+            ), lp(MATCH, WRAP, 0f, 0, 6, 0, 0)
+        )
+        content.addView(tip, lp(MATCH, WRAP, 0f, 0, 18, 0, 0))
+    }
+
+    private fun pendingCard(dose: Dose): View {
+        val late = Duration.between(dose.at(), LocalDateTime.now()).toMinutes()
+        val tint = if (late > 30) C.red else C.amber
+        val c = card(16, shade(tint, 26), shade(tint, 80)).apply {
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+        }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(tv(dose.time.format(Store.TF), 19f, C.text, true))
+        left.addView(tv("超时 ${overdueText(dose.at())}", 10.5f, tint), lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+        top.addView(left)
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val nameRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        nameRow.addView(View(this).apply { background = roundBg(dose.med.color, 999) }, lp(dp(7), dp(7)))
+        nameRow.addView(tv(dose.med.name, 15f, C.text, true), lp(WRAP, WRAP, 0f, 7, 0, 0, 0))
+        body.addView(nameRow)
+        body.addView(
+            tv(
+                "${Store.fmtStock(dose.med.doseAmount)}${dose.med.doseUnit} · ${dose.med.food}" +
+                        if (dose.med.purpose.isNotEmpty()) " · ${dose.med.purpose}" else "",
+                12f, C.text2
+            ), lp(WRAP, WRAP, 0f, 0, 4, 0, 0)
+        )
+
+        val acts = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        acts.addView(blockBtn("已吃了", C.onMint, C.mint, size = 13f).apply {
+            setOnClickListener { takeDose(dose.key) }
+        }, lp(0, WRAP, 1f))
+        acts.addView(actionBtn("推迟", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+            setOnClickListener { snoozeDialog(dose.key) }
+        }, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+        acts.addView(actionBtn("跳过", shade(C.red, 220), Color.TRANSPARENT, shade(C.red, 70)).apply {
+            setOnClickListener { skipDialog(dose.key) }
+        }, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+        body.addView(acts)
+
+        top.addView(body, lp(0, WRAP, 1f, 14, 0, 0, 0))
+        c.addView(top)
+        c.layoutParams = lp(MATCH, WRAP, 0f, 0, 0, 0, 10)
+        return c
+    }
+
+    private fun doseRow(dose: Dose, now: LocalDateTime): View {
+        val status = Store.effectiveStatus(dose, now)
+        val log = Store.logFor(dose.key)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(9), 0, dp(9))
+        }
+        row.addView(tv(dose.time.format(Store.TF), 12f, C.muted).apply { width = dp(42) })
+        row.addView(View(this).apply { background = roundBg(dose.med.color, 999) }, lp(dp(8), dp(8), 0f, 0, 4, 10, 0))
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(tv(dose.med.name, 14f, if (status == "taken") C.text2 else C.text), lp(0, WRAP, 1f))
+        top.addView(chip(status, chipLabel(status, log, dose)))
+        body.addView(top)
+        body.addView(
+            tv(
+                "${Store.fmtStock(dose.med.doseAmount)}${dose.med.doseUnit} · ${dose.med.food}",
+                11.5f, C.muted
+            ), lp(WRAP, WRAP, 0f, 0, 3, 0, 0)
+        )
+        if (status == "missed" || status == "skipped" || status == "taken") {
+            val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            if (status == "missed" || status == "skipped") {
+                acts.addView(actionBtn("补记", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+                    setPadding(dp(11), dp(5), dp(11), dp(5))
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setOnClickListener { quickLogDialog(dose.med.id) }
+                }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+            }
+            if (log != null) {
+                acts.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+                    setPadding(dp(11), dp(5), dp(11), dp(5))
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setOnClickListener {
+                        Store.undoLog(log.id)
+                        toast("已撤销")
+                        afterChange()
+                    }
+                }, lp(WRAP, WRAP, 0f, 8, 8, 0, 0))
+            }
+            body.addView(acts)
+        }
+        row.addView(body, lp(0, WRAP, 1f))
+        return row
+    }
+
+    /* ======================= 药品 ======================= */
+
+    private fun buildMeds() {
+        val meds = Store.activeMeds()
+        val infos = meds.map { it to Store.medInfo(it) }
+        val lowN = infos.count { it.second.low || it.second.out }
+        val expN = infos.count { it.second.expiring || it.second.expired }
+
+        header("共 ${meds.size} 种在服", "我的药箱", "添加") {
+            startActivity(Intent(this, MedEditActivity::class.java))
+        }
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(miniStat("$lowN", "需补货", if (lowN > 0) C.amber else C.text), lp(0, WRAP, 1f))
+        row.addView(miniStat("$expN", "近效期", if (expN > 0) C.red else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        row.addView(miniStat("${meds.size}", "在服药品", C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        content.addView(row, lp(MATCH, WRAP, 0f, 0, 0, 0, 14))
+
+        if (meds.isEmpty()) {
+            content.addView(emptyBox("药箱是空的", "先添加一种药，再设置提醒时间"))
+        } else {
+            infos.forEach { (m, info) -> content.addView(medCard(m, info)) }
+        }
+
+        val archived = Store.meds.filter { it.archived }
+        if (archived.isNotEmpty()) {
+            sectionTitle("已停用")
+            archived.forEach { m ->
+                val r = card(12).apply { setPadding(dp(14), dp(12), dp(14), dp(12)) }
+                val rr = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                rr.addView(tv(m.name, 13f, C.text2), lp(0, WRAP, 1f))
+                rr.addView(actionBtn("恢复", C.mint, shade(C.mint, 30)).apply {
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setOnClickListener { Store.archive(m.id, false); afterChange() }
+                })
+                r.addView(rr)
+                content.addView(r, lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+            }
+        }
+    }
+
+    private fun medCard(m: Med, info: MedInfo): View {
+        val c = card(16).apply {
+            setPadding(dp(15), dp(14), dp(15), dp(13))
+            isClickable = true
+            setOnClickListener { medDetailDialog(m) }
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(View(this).apply { background = roundBg(m.color, 3) }, lp(dp(10), dp(10)))
+        val nameBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nameBox.addView(tv(m.name, 15f, C.text, true))
+        if (m.strength.isNotEmpty()) nameBox.addView(tv("  ${m.strength}", 11.5f, C.muted))
+        top.addView(nameBox, lp(0, WRAP, 1f, 9, 0, 0, 0))
+
+        when {
+            info.out -> top.addView(pill("已吃完", C.red, shade(C.red, 34)))
+            info.expired -> top.addView(pill("已过期", C.red, shade(C.red, 34)))
+            info.low -> top.addView(pill("需补货", C.amber, shade(C.amber, 34)))
+            info.expiring -> top.addView(pill("${info.expDays}天到期", C.amber, shade(C.amber, 34)))
+        }
+        c.addView(top)
+        c.addView(
+            tv("${scheduleText(m)} · 每次 ${Store.fmtStock(m.doseAmount)}${m.doseUnit} · ${m.food}", 12.5f, C.text2),
+            lp(WRAP, WRAP, 0f, 0, 7, 0, 0)
+        )
+
+        val ratio = if (info.daysLeft.isFinite()) (info.daysLeft / 14.0).coerceIn(0.0, 1.0) else 1.0
+        val frame = FrameLayout(this)
+        frame.addView(View(this).apply { background = roundBg(C.surface2, 999) }, FrameLayout.LayoutParams(MATCH, dp(4)))
+        val fill = View(this).apply { background = roundBg(m.color, 999) }
+        frame.addView(fill, FrameLayout.LayoutParams(0, dp(4)))
+        frame.post {
+            val w = frame.width
+            fill.layoutParams = FrameLayout.LayoutParams(
+                (w * ratio).toInt().coerceAtLeast(if (ratio > 0) dp(4) else 0), dp(4)
+            )
+            fill.requestLayout()
+        }
+        val barRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        barRow.addView(frame, lp(0, dp(4), 1f))
+        barRow.addView(
+            tv("剩 ${Store.fmtStock(m.stock)}${m.doseUnit} · ${daysText(info)}", 11f, C.muted),
+            lp(WRAP, WRAP, 0f, 10, 0, 0, 0)
+        )
+        c.addView(barRow, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+        c.layoutParams = lp(MATCH, WRAP, 0f, 0, 0, 0, 10)
+        return c
+    }
+
+    /* ======================= 记录 ======================= */
+
+    private fun buildLogs() {
+        val now = LocalDateTime.now()
+        val s7 = Store.stats7(now)
+        header("用药档案", "吃药记录", "补记") { quickLogDialog(null) }
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(statCard("${s7.rate}%", "近 7 天依从率", C.mint), lp(0, WRAP, 1f))
+        row.addView(statCard("${s7.missed}", "漏服次数", if (s7.missed > 0) C.red else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        row.addView(statCard("${s7.streak}", "连续达标", C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        content.addView(row, lp(MATCH, WRAP, 0f, 0, 0, 0, 16))
+
+        content.addView(calendarCard(), lp(MATCH, WRAP, 0f, 0, 0, 0, 16))
+
+        val st = Store.dayStats(selDay, now)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(8))
+        }
+        head.addView(
+            tv("${selDay.monthValue}月${selDay.dayOfMonth}日 周${Store.WEEK[selDay.dayOfWeek.value % 7]}", 14f, C.text, true),
+            lp(0, WRAP, 1f)
+        )
+        head.addView(tv(if (st != null) "${st.taken}/${st.total} 已服" else "无用药计划", 11.5f, C.muted))
+        content.addView(head)
+
+        if (st == null) {
+            content.addView(emptyBox("这天没有用药安排", ""))
+            return
+        }
+
+        Store.dosesFor(selDay).forEach { d ->
+            val status = Store.statusOf(d, now)
+            val log = Store.logFor(d.key)
+            val r = card(12).apply { setPadding(dp(13), dp(11), dp(13), dp(11)) }
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            line.addView(tv(d.time.format(Store.TF), 12f, C.muted).apply { width = dp(40) })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(tv(d.med.name, 13.5f, C.text))
+            val sub = StringBuilder("${Store.fmtStock(d.med.doseAmount)}${d.med.doseUnit} · ${d.med.food}")
+            if (log != null && log.status == "taken" && log.takenAt > 0) {
+                val t = Instant.ofEpochMilli(log.takenAt).atZone(ZoneId.systemDefault()).toLocalTime().format(Store.TF)
+                sub.append(" · $t 打卡")
+            }
+            if (log != null && log.note.isNotEmpty()) sub.append(" · ${log.note}")
+            col.addView(tv(sub.toString(), 11.5f, C.muted), lp(WRAP, WRAP, 0f, 0, 2, 0, 0))
+            line.addView(col, lp(0, WRAP, 1f, 6, 0, 0, 0))
+            line.addView(chip(status, chipLabel(status, log, d)))
+            r.addView(line)
+
+            if (log != null || status == "missed") {
+                val acts = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(8), 0, 0)
+                }
+                if (status == "missed") {
+                    acts.addView(actionBtn("补记", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+                        setPadding(dp(11), dp(5), dp(11), dp(5))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener { quickLogDialog(d.med.id) }
+                    })
+                }
+                if (log != null) {
+                    acts.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+                        setPadding(dp(11), dp(5), dp(11), dp(5))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener {
+                            Store.undoLog(log.id); toast("已撤销"); afterChange()
+                        }
+                    }, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+                }
+                r.addView(acts)
+            }
+            content.addView(r, lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+        }
+
+        val manual = Store.logs.filter {
+            it.source == "manual" &&
+                    Instant.ofEpochMilli(it.takenAt).atZone(ZoneId.systemDefault()).toLocalDate() == selDay
+        }
+        if (manual.isNotEmpty()) {
+            sectionTitle("补记 / 按需")
+            manual.forEach { l ->
+                val m = Store.getMed(l.medId)
+                val r = card(12).apply { setPadding(dp(13), dp(11), dp(13), dp(11)) }
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val t = Instant.ofEpochMilli(l.takenAt).atZone(ZoneId.systemDefault()).toLocalTime().format(Store.TF)
+                line.addView(tv(t, 12f, C.muted).apply { width = dp(40) })
+                val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(tv(m?.name ?: "已删除药品", 13.5f, C.text))
+                col.addView(
+                    tv(
+                        "${Store.fmtStock(l.amount)}${m?.doseUnit ?: ""} · 手动记录" +
+                                if (l.note.isNotEmpty()) " · ${l.note}" else "", 11.5f, C.muted
+                    ), lp(WRAP, WRAP, 0f, 0, 2, 0, 0)
+                )
+                line.addView(col, lp(0, WRAP, 1f, 6, 0, 0, 0))
+                line.addView(chip("taken", "已服"))
+                r.addView(line)
+                r.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+                    setPadding(dp(11), dp(5), dp(11), dp(5))
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setOnClickListener { Store.undoLog(l.id); toast("已撤销"); afterChange() }
+                }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+                content.addView(r, lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+            }
+        }
+    }
+
+    private fun calendarCard(): View {
+        val c = card(16).apply { setPadding(dp(12), dp(12), dp(12), dp(8)) }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(actionBtn("‹", C.text2, C.surface2).apply {
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            setOnClickListener { month = month.minusMonths(1); render() }
+        })
+        head.addView(
+            tv("${month.year} 年 ${month.monthValue} 月", 13.5f, C.text, true).apply { gravity = Gravity.CENTER },
+            lp(0, WRAP, 1f)
+        )
+        head.addView(actionBtn("›", C.text2, C.surface2).apply {
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            setOnClickListener { month = month.plusMonths(1); render() }
+        })
+        c.addView(head)
+
+        val weekRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        listOf("一", "二", "三", "四", "五", "六", "日").forEach {
+            weekRow.addView(tv(it, 10.5f, C.muted).apply { gravity = Gravity.CENTER }, lp(0, WRAP, 1f))
+        }
+        c.addView(weekRow)
+
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
+        val days = month.lengthOfMonth()
+        val now = LocalDateTime.now()
+        val rowH = 40
+        var day = 1
+        for (r in 0 until 6) {
+            if (day > days) break
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+            }
+            for (col in 0 until 7) {
+                if ((r == 0 && col < offset) || day > days) {
+                    row.addView(View(this), lp(0, dp(rowH), 1f))
+                    continue
+                }
+                val date = month.atDay(day)
+                val st = Store.dayStats(date, now)
+                val isSel = date == selDay
+                val isToday = date == LocalDate.now()
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    setOnClickListener { selDay = date; render() }
+                }
+                // 选中态画在数字本身上（固定 30dp 方块），保证底框与数字永远同心
+                cell.addView(
+                    tv(
+                        "$day", 13f,
+                        when {
+                            isToday -> C.mint
+                            isSel -> C.text
+                            else -> C.text2
+                        },
+                        isToday || isSel
+                    ).apply {
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                        if (isSel) background = roundBg(C.surface2, 10, C.lineStrong)
+                    }
+                )
+                val dotColor = when {
+                    st == null -> Color.TRANSPARENT
+                    st.missed > 0 || st.skipped > 0 -> C.red
+                    st.taken == st.total && st.total > 0 -> C.mint
+                    else -> C.amber
+                }
+                cell.addView(
+                    View(this).apply { background = roundBg(dotColor, 999) },
+                    lp(dp(4), dp(4), 0f, 0, 2, 0, 0)
+                )
+                row.addView(cell, lp(0, dp(rowH), 1f))
+                day++
+            }
+            grid.addView(row)
+        }
+        c.addView(grid)
+        return c
+    }
+
+    /* ======================= 购药 ======================= */
+
+    private fun buildShop() {
+        val list = Store.purchaseList()
+        header("库存与效期预警", "购药提醒", null) {}
+
+        if (list.isEmpty()) {
+            content.addView(emptyBox("暂时不用买药", "库存充足、效期正常。用完或快过期时会出现在这里。"))
+            return
+        }
+        content.addView(
+            tv("按当前用法估算可服用天数，剩余 ≤5 天或效期 ≤30 天即提醒。", 11.5f, C.muted),
+            lp(MATCH, WRAP, 0f, 2, 0, 2, 12)
+        )
+
+        list.forEach { (m, info) ->
+            val c = card(16).apply { setPadding(dp(15), dp(14), dp(15), dp(13)) }
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(View(this).apply { background = roundBg(m.color, 3) }, lp(dp(9), dp(9)))
+            val nameBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            nameBox.addView(tv(m.name, 15f, C.text, true))
+            if (m.strength.isNotEmpty()) nameBox.addView(tv("  ${m.strength}", 11.5f, C.muted))
+            top.addView(nameBox, lp(0, WRAP, 1f, 9, 0, 0, 0))
+            top.addView(
+                when {
+                    info.out -> pill("已吃完", C.red, shade(C.red, 34))
+                    info.expired -> pill("已过期", C.red, shade(C.red, 34))
+                    info.expiring -> pill("近效期", C.amber, shade(C.amber, 34))
+                    else -> pill("库存不足", C.amber, shade(C.amber, 34))
+                }
+            )
+            c.addView(top)
+
+            val reason = when {
+                info.expired -> "已过期 ${-info.expDays!!} 天"
+                info.out -> "已经吃完了"
+                info.expiring && info.low -> "只剩 ${Store.fmtStock(m.stock)}${m.doseUnit}；${info.expDays} 天后过期"
+                info.expiring -> "${info.expDays} 天后过期"
+                else -> "只剩 ${Store.fmtStock(m.stock)}${m.doseUnit}，约 ${daysText(info)}的量"
+            }
+            c.addView(tv(reason, 12.5f, C.text2), lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+
+            val foot = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, 0)
+            }
+            foot.addView(tv("建议补 ${Store.suggestQty(m)}${m.doseUnit}", 12f, C.muted), lp(0, WRAP, 1f))
+            foot.addView(actionBtn("已购买", C.onMint, C.mint).apply {
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setOnClickListener { buyDialog(m) }
+            })
+            c.addView(foot)
+            content.addView(c, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
+        }
+
+        content.addView(blockBtn("复制购物清单", C.text2, C.surface, C.line).apply {
+            setOnClickListener { copyShopList() }
+        }, lp(MATCH, WRAP, 0f, 0, 6, 0, 0))
+    }
+
+    private fun copyShopList() {
+        val sb = StringBuilder("【购药清单】${LocalDate.now()}\n")
+        Store.purchaseList().forEach { (m, _) ->
+            sb.append("· ${m.name} × ${Store.suggestQty(m)}${m.doseUnit}\n")
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("购药清单", sb.toString()))
+        toast("购物清单已复制")
+    }
+
+    /* ======================= 设置 ======================= */
+
+    private fun buildSettings() {
+        header("提醒与数据", "我的", null) {}
+
+        var g = group("提醒强度")
+        row2(g, "重复提醒间隔", "未确认就一直按这个节奏提醒", null, first = true)
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        listOf(3, 5, 10, 15).forEach { n ->
+            val on = Store.nagMin == n
+            seg.addView(actionBtn("$n 分", if (on) C.onMint else C.muted, if (on) C.mint else C.surface2, size = 11.5f).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { Store.nagMin = n; Store.save(); afterChange() }
+            }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        }
+        g.addView(seg)
+
+        switchRow(g, "超时加密", "超时 15 分钟缩短到 3 分钟，1 小时后再缩到 2 分钟", Store.escalate) {
+            Store.escalate = it; Store.save(); afterChange()
+        }
+        switchRow(g, "声音", "系统闹钟类提示音", Store.sound) { Store.sound = it; Store.save(); afterChange() }
+        switchRow(g, "震动", "手机与手环同步震动", Store.vibrate) { Store.vibrate = it; Store.save(); afterChange() }
+        switchRow(g, "夜间免打扰", "开启后静音，提醒仍保留，间隔放慢 4 倍", Store.quiet) {
+            Store.quiet = it; Store.save(); afterChange()
+        }
+        if (Store.quiet) {
+            val r = row2(g, "免打扰时段", null, null)
+            val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            times.addView(timeText(Store.quietStart) { Store.quietStart = it; Store.save(); afterChange() })
+            times.addView(tv("—", 12f, C.muted).apply { setPadding(dp(6), 0, dp(6), 0) })
+            times.addView(timeText(Store.quietEnd) { Store.quietEnd = it; Store.save(); afterChange() })
+            r.addView(times)
+        }
+        row2(g, "补服窗口", "超过这个时间转为漏服（仍可补记）", null)
+        val seg2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        listOf(6, 12, 24).forEach { n ->
+            val on = Store.catchupHours == n
+            seg2.addView(actionBtn("$n 小时", if (on) C.onMint else C.muted, if (on) C.mint else C.surface2, size = 11.5f).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { Store.catchupHours = n; Store.save(); afterChange() }
+            }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        }
+        g.addView(seg2)
+
+        g = group("权限与保活")
+        val notifOk = Notifier.canNotify(this)
+        permissionRow(g, "通知权限", if (notifOk) "已开启" else "未开启，提醒无法送达", notifOk, "去开启", first = true) {
+            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
+            else openAppSettings()
+        }
+        val exactOk = Alarms.canExact(this)
+        permissionRow(g, "精确闹钟", if (exactOk) "已开启" else "未开启，提醒可能延迟", exactOk, "去开启") {
+            if (Build.VERSION.SDK_INT >= 31) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                }.onFailure { openAppSettings() }
+            } else openAppSettings()
+        }
+        permissionRow(g, "全屏提醒", "锁屏时直接亮屏显示", true, "设置") {
+            if (Build.VERSION.SDK_INT >= 34) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                }.onFailure { openAppSettings() }
+            } else openAppSettings()
+        }
+        permissionRow(g, "后台保活", "小米手机需允许自启动，省电策略设为「无限制」", false, "去设置") { openAppSettings() }
+
+        g = group("小米手环")
+        val bandTip = tv(
+            "手环跑的是 RTOS，不能安装第三方 App。可行做法是让手机通知镜像到手环：\n" +
+                    "1. 小米运动健康 → 设备 → 通知与来电 → 应用通知 → 打开「记得吃药」\n" +
+                    "2. 保持蓝牙连接，提醒时手环会震动并显示药名\n" +
+                    "3. 仍然需要在手机上点「已吃了」，提醒才会停",
+            12f, C.text2
+        ).apply { setLineSpacing(dp(5).toFloat(), 1f) }
+        g.addView(bandTip, lp(MATCH, WRAP, 0f, 0, dp(14), 0, dp(10)))
+        g.addView(blockBtn("打开小米运动健康", C.text, C.surface2, C.line).apply {
+            setOnClickListener { openMiFitness() }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
+
+        g = group("测试")
+        row2(g, "立即触发一次提醒", if (Store.pendingDoses().isEmpty()) "模拟一条到点提醒" else "当前有 ${Store.pendingDoses().size} 个待确认", null, first = true)
+        g.addView(blockBtn("试一下", C.onMint, C.mint).apply {
+            setOnClickListener { testAlarm() }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
+
+        g = group("数据")
+        g.addView(blockBtn("导出备份到剪贴板", C.text, C.surface2, C.line).apply {
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("med-backup", Store.exportJson()))
+                toast("备份 JSON 已复制")
+            }
+        }, lp(MATCH, WRAP, 0f, 0, dp(10), 0, dp(8)))
+        g.addView(blockBtn("恢复演示数据", C.text, C.surface2, C.line).apply {
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("用演示数据覆盖当前内容？")
+                    .setPositiveButton("确定") { _, _ -> Store.resetDemo(); afterChange() }
+                    .setNegativeButton("取消", null).show()
+            }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(8)))
+        g.addView(blockBtn("清空全部数据", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("删除所有药品与记录？该操作不可恢复。")
+                    .setPositiveButton("清空") { _, _ -> Store.clearAll(); afterChange() }
+                    .setNegativeButton("取消", null).show()
+            }
+        }, lp(MATCH, WRAP, 0f, 0, 0, 0, dp(12)))
+
+        content.addView(
+            tv("记得吃药 1.0 · 数据保存在本机\n提醒依赖系统闹钟，请勿在电池优化中限制本应用", 11f, C.muted)
+                .apply { gravity = Gravity.CENTER; setLineSpacing(dp(4).toFloat(), 1f) },
+            lp(MATCH, WRAP, 0f, 0, dp(22), 0, 0)
+        )
+    }
+
+    /* ======================= 通用控件 ======================= */
+
+    private fun header(eyebrow: String, title: String, action: String?, onAction: () -> Unit) {
+        val h = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(0, dp(6), 0, dp(16))
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(tv(eyebrow, 11.5f, C.muted))
+        col.addView(tv(title, 25f, C.text, true), lp(WRAP, WRAP, 0f, 0, 6, 0, 0))
+        h.addView(col, lp(0, WRAP, 1f))
+        if (action != null) {
+            h.addView(actionBtn(action, C.text, C.surface, C.lineStrong).apply {
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setOnClickListener { onAction() }
+            })
+        }
+        content.addView(h)
+    }
+
+    private fun sectionTitle(text: String, trailing: String? = null) {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        r.addView(tv(text, 14f, C.text, true))
+        if (trailing != null) {
+            val t = tv(trailing, 11.5f, C.muted)
+            t.gravity = Gravity.END
+            r.addView(t, lp(0, WRAP, 1f))
+        }
+        content.addView(r, lp(MATCH, WRAP, 0f, 2, 20, 2, 9))
+    }
+
+    private fun miniStat(value: String, label: String, color: Int): View {
+        val c = card(12).apply { setPadding(dp(12), dp(11), dp(12), dp(10)) }
+        c.addView(tv(value, 20f, color, true))
+        c.addView(tv(label, 11f, C.muted), lp(WRAP, WRAP, 0f, 0, 2, 0, 0))
+        return c
+    }
+
+    private fun statCard(value: String, label: String, color: Int): View {
+        val c = card(12).apply { setPadding(dp(12), dp(12), dp(12), dp(11)) }
+        c.addView(tv(value, 21f, color, true))
+        c.addView(tv(label, 10.5f, C.muted), lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+        return c
+    }
+
+    private fun emptyBox(title: String, sub: String): View {
+        val c = card(16, Color.TRANSPARENT, C.lineStrong).apply {
+            setPadding(dp(20), dp(32), dp(20), dp(32))
+        }
+        c.addView(tv(title, 14f, C.text, true).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP))
+        if (sub.isNotEmpty()) c.addView(
+            tv(sub, 12f, C.muted).apply { gravity = Gravity.CENTER },
+            lp(MATCH, WRAP, 0f, 0, 6, 0, 0)
+        )
+        c.layoutParams = lp(MATCH, WRAP)
+        return c
+    }
+
+    private fun group(title: String): LinearLayout {
+        content.addView(
+            tv(title, 11f, C.muted).apply {
+                letterSpacing = 0.1f
+                setPadding(dp(2), dp(16), 0, dp(8))
+            }
+        )
+        val c = card(16).apply { setPadding(dp(14), dp(2), dp(14), dp(2)) }
+        content.addView(c, lp(MATCH, WRAP, 0f, 0, 0, 0, 4))
+        return c
+    }
+
+    private fun row2(
+        g: LinearLayout, title: String, sub: String?, control: View?, first: Boolean = false
+    ): LinearLayout {
+        if (!first && g.childCount > 0) g.addView(vline(C.line), lp(MATCH, 1))
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(tv(title, 13.5f, C.text))
+        if (sub != null) col.addView(tv(sub, 11f, C.muted).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
+        r.addView(col, lp(0, WRAP, 1f))
+        if (control != null) r.addView(control, lp(WRAP, WRAP, 0f, 10, 0, 0, 0))
+        g.addView(r)
+        return r
+    }
+
+    private fun switchRow(g: LinearLayout, title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+        val sw = Switch(this).apply {
+            isChecked = value
+            setOnCheckedChangeListener { _, checked -> onChange(checked) }
+        }
+        row2(g, title, sub, sw)
+    }
+
+    private fun permissionRow(
+        g: LinearLayout, title: String, sub: String, ok: Boolean, btn: String,
+        first: Boolean = false, onClick: () -> Unit
+    ) {
+        val control = actionBtn(if (ok) "已就绪" else btn, if (ok) C.mint else C.amber, if (ok) shade(C.mint, 26) else shade(C.amber, 26)).apply {
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setOnClickListener { onClick() }
+        }
+        row2(g, title, sub, control, first)
+    }
+
+    private fun timeText(value: String, onChange: (String) -> Unit): TextView {
+        val t = tv(value, 13f, C.mint, true)
+        t.setPadding(dp(10), dp(6), dp(10), dp(6))
+        t.background = roundBg(C.surface2, 8)
+        t.isClickable = true
+        t.setOnClickListener {
+            val cur = Store.parseTime(value)
+            TimePickerDialog(this, { _, h, m ->
+                onChange(String.format("%02d:%02d", h, m))
+            }, cur.hour, cur.minute, true).show()
+        }
+        return t
+    }
+
+    private fun chip(status: String, label: String): TextView {
+        val fg: Int
+        val bg: Int
+        when (status) {
+            "taken" -> { fg = C.mint; bg = shade(C.mint, 34) }
+            "pending" -> { fg = C.amber; bg = shade(C.amber, 40) }
+            "snoozed" -> { fg = C.blue; bg = shade(C.blue, 34) }
+            "missed" -> { fg = C.red; bg = shade(C.red, 34) }
+            "skipped" -> { fg = C.muted; bg = shade(C.muted, 30) }
+            else -> { fg = C.muted; bg = Color.TRANSPARENT }
+        }
+        return TextView(this).apply {
+            text = label
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(fg)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = roundBg(bg, 999)
+            includeFontPadding = false
+        }
+    }
+
+    private fun chipLabel(status: String, log: DoseLog?, dose: Dose): String = when (status) {
+        "taken" -> if (log != null && log.takenAt > 0)
+            "已服 " + Instant.ofEpochMilli(log.takenAt).atZone(ZoneId.systemDefault()).toLocalTime().format(Store.TF)
+        else "已服"
+        "skipped" -> "已跳过"
+        "pending" -> "待确认"
+        "snoozed" -> "推迟至 " + Instant.ofEpochMilli(Store.snoozes[dose.key] ?: 0L)
+            .atZone(ZoneId.systemDefault()).toLocalTime().format(Store.TF)
+        "missed" -> "未记录"
+        else -> "待提醒"
+    }
+
+    /* ======================= 文案 ======================= */
+
+    private fun scheduleText(m: Med): String {
+        val t = m.times.joinToString(" / ")
+        return when (m.schedType) {
+            "prn" -> "按需服用"
+            "daily" -> "每天 $t"
+            "weekly" -> "每周" + m.weekdays.sorted().joinToString("") { Store.WEEK[it] } + " $t"
+            "interval" -> "每 ${m.intervalDays} 天 $t"
+            "hourly" -> "每 ${m.everyHours} 小时一次"
+            else -> "未设置"
+        }
+    }
+
+    private fun daysText(info: MedInfo): String = when {
+        info.expired -> "已过期"
+        !info.daysLeft.isFinite() -> "按需"
+        info.daysLeft < 1 -> "不足 1 天"
+        else -> "约 ${info.daysLeft.toInt()} 天"
+    }
+
+    private fun overdueText(at: LocalDateTime): String {
+        val mins = Duration.between(at, LocalDateTime.now()).toMinutes()
+        return when {
+            mins < 1 -> "刚刚"
+            mins < 60 -> "$mins 分钟"
+            mins < 1440 -> "${mins / 60} 小时 ${mins % 60} 分"
+            else -> "${mins / 1440} 天"
+        }
+    }
+
+    private fun greeting(): String {
+        val h = LocalTime.now().hour
+        return when {
+            h < 5 -> "夜深了"
+            h < 9 -> "早上好"
+            h < 12 -> "上午好"
+            h < 14 -> "中午好"
+            h < 18 -> "下午好"
+            h < 23 -> "晚上好"
+            else -> "夜深了"
+        }
+    }
+
+    /* ======================= 交互 ======================= */
+
+    private fun takeDose(key: String) {
+        val dose = Store.doseByKey(key) ?: return
+        Store.take(key, source = "app") ?: return
+        Notifier.cancel(this)
+        toast("已记录 ${dose.time.format(Store.TF)} · 剩余 ${Store.fmtStock(dose.med.stock)}${dose.med.doseUnit}")
+        afterChange()
+    }
+
+    private fun snoozeDialog(key: String) {
+        val opts = arrayOf("5 分钟后", "10 分钟后", "30 分钟后", "1 小时后")
+        val mins = intArrayOf(5, 10, 30, 60)
+        AlertDialog.Builder(this)
+            .setTitle("推迟多久？")
+            .setItems(opts) { _, i ->
+                Store.snoozeDose(key, mins[i])
+                Notifier.cancel(this)
+                toast("已推迟 ${mins[i]} 分钟")
+                afterChange()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun skipDialog(key: String) {
+        val reasons = arrayOf("忘记带药", "身体不适", "医生让停", "其他")
+        AlertDialog.Builder(this)
+            .setTitle("这一次不吃？")
+            .setItems(reasons) { _, i ->
+                Store.skip(key, reasons[i])
+                Notifier.cancel(this)
+                toast("已记为跳过，可随时补记")
+                afterChange()
+            }
+            .setNegativeButton("再想想", null)
+            .show()
+    }
+
+    private fun quickLogDialog(presetMedId: String?) {
+        val meds = Store.activeMeds()
+        if (meds.isEmpty()) { toast("先添加一种药品"); return }
+        val names = meds.map { "${it.name}  ${Store.fmtStock(it.doseAmount)}${it.doseUnit}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("补记一次服药")
+            .setItems(names) { _, i -> showQuickForm(meds[i]) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showQuickForm(m: Med) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        var date = LocalDate.now()
+        var time = LocalTime.now()
+
+        val dateTv = tv("${date.monthValue}月${date.dayOfMonth}日", 14f, C.mint, true).apply {
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = roundBg(C.surface2, 8, C.line)
+            isClickable = true
+            setOnClickListener {
+                DatePickerDialog(this@MainActivity, { _, y, mo, d ->
+                    date = LocalDate.of(y, mo + 1, d)
+                    text = "${date.monthValue}月${date.dayOfMonth}日"
+                }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }
+        }
+        val timeTv = tv(time.format(Store.TF), 14f, C.mint, true).apply {
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = roundBg(C.surface2, 8, C.line)
+            isClickable = true
+            setOnClickListener {
+                TimePickerDialog(this@MainActivity, { _, h, mi ->
+                    time = LocalTime.of(h, mi)
+                    text = time.format(Store.TF)
+                }, time.hour, time.minute, true).show()
+            }
+        }
+        box.addView(tv("时间", 11.5f, C.muted))
+        val rowTime = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(12))
+        }
+        rowTime.addView(dateTv)
+        rowTime.addView(timeTv, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+        box.addView(rowTime)
+
+        box.addView(tv("用量（${m.doseUnit}）", 11.5f, C.muted))
+        val amount = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(Store.fmtStock(m.doseAmount))
+            setTextColor(C.text)
+            setHintTextColor(C.muted)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(C.mint)
+        }
+        box.addView(amount, lp(MATCH, WRAP, 0f, 0, 6, 0, 10))
+
+        box.addView(tv("备注（可选）", 11.5f, C.muted))
+        val note = EditText(this).apply {
+            hint = "例如：早上的药忘了点"
+            setTextColor(C.text)
+            setHintTextColor(C.muted)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(C.mint)
+        }
+        box.addView(note, lp(MATCH, WRAP, 0f, 0, 6, 0, 4))
+
+        AlertDialog.Builder(this)
+            .setTitle(m.name)
+            .setView(box)
+            .setPositiveButton("保存记录") { _, _ ->
+                val amt = amount.text.toString().toDoubleOrNull() ?: m.doseAmount
+                val millis = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                Store.manualLog(m.id, millis, amt, note.text.toString().trim())
+                toast("已补记")
+                afterChange()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun buyDialog(m: Med) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        box.addView(tv("当前库存 ${Store.fmtStock(m.stock)}${m.doseUnit}，按用量约 ${daysText(Store.medInfo(m))}", 12f, C.muted))
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("${Store.suggestQty(m)}")
+            setTextColor(C.text)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(C.mint)
+        }
+        box.addView(input, lp(MATCH, WRAP, 0f, 0, dp(8), 0, 0))
+        AlertDialog.Builder(this)
+            .setTitle("补货入库（${m.doseUnit}）")
+            .setView(box)
+            .setPositiveButton("确认") { _, _ ->
+                val n = input.text.toString().toDoubleOrNull() ?: 0.0
+                if (n > 0) {
+                    Store.purchase(m.id, n)
+                    toast("已入库 ${Store.fmtStock(n)}${m.doseUnit}")
+                    afterChange()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun medDetailDialog(m: Med) {
+        val info = Store.medInfo(m)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+        }
+        fun line(k: String, v: String) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            r.addView(tv(k, 11.5f, C.muted).apply { width = dp(52) })
+            r.addView(tv(v, 13f, C.text), lp(0, WRAP, 1f))
+            box.addView(r)
+        }
+        line("用法", "${Store.fmtStock(m.doseAmount)}${m.doseUnit} · ${m.food}")
+        line("频率", scheduleText(m))
+        line("剩余", "${Store.fmtStock(m.stock)}${m.doseUnit}（${daysText(info)}）")
+        line("有效期", if (m.expiry.isEmpty()) "未填" else m.expiry + (info.expDays?.let { "（${if (it >= 0) "$it 天" else "已过期"}）" } ?: ""))
+        line("用途", if (m.purpose.isEmpty()) "—" else m.purpose)
+        if (m.notes.isNotEmpty()) {
+            box.addView(tv(m.notes, 12f, C.text2).apply {
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = roundBg(shade(C.blue, 22), 10, shade(C.blue, 50))
+            }, lp(MATCH, WRAP, 0f, 0, dp(12), 0, 0))
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        actions.addView(blockBtn("编辑", C.onMint, C.mint).apply {
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, MedEditActivity::class.java).putExtra("id", m.id))
+            }
+        }, lp(0, WRAP, 1f))
+        actions.addView(blockBtn("补货", C.text, C.surface2, C.line).apply {
+            setOnClickListener { buyDialog(m) }
+        }, lp(0, WRAP, 1f, 8, 0, 0, 0))
+        actions.addView(blockBtn("记一次", C.text, C.surface2, C.line).apply {
+            setOnClickListener { showQuickForm(m) }
+        }, lp(0, WRAP, 1f, 8, 0, 0, 0))
+        box.addView(actions)
+
+        val more = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        more.addView(actionBtn(if (m.archived) "恢复" else "停用", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener { Store.archive(m.id, !m.archived); afterChange() }
+        }, lp(0, WRAP, 1f))
+        more.addView(actionBtn("删除", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("删除 ${m.name} 及其记录？")
+                    .setPositiveButton("删除") { _, _ -> Store.deleteMed(m.id); afterChange() }
+                    .setNegativeButton("取消", null).show()
+            }
+        }, lp(0, WRAP, 1f, 8, 0, 0, 0))
+        box.addView(more)
+
+        AlertDialog.Builder(this).setView(box).setNegativeButton("关闭", null).show()
+    }
+
+    private fun testAlarm() {
+        val dose = Store.pendingDoses().firstOrNull() ?: Store.nextDose()
+        if (dose == null) { toast("先添加一种药品"); return }
+        Notifier.showDose(this, dose, 1)
+        toast("已发出提醒，请查看通知栏")
+    }
+
+    private fun afterChange() {
+        Alarms.reconcile(this)
+        render()
+    }
+
+    /* ======================= 系统跳转 ======================= */
+
+    private fun openAppSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }.onFailure { toast("无法打开系统设置") }
+    }
+
+    private fun openMiFitness() {
+        for (p in listOf("com.xiaomi.hm.health", "com.mi.health")) {
+            val i = packageManager.getLaunchIntentForPackage(p)
+            if (i != null) { startActivity(i); return }
+        }
+        toast("未安装小米运动健康，请先在应用商店安装")
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun lp(
+        w: Int = WRAP, h: Int = WRAP, weight: Float = 0f,
+        left: Int = 0, top: Int = 0, right: Int = 0, bottom: Int = 0
+    ): LinearLayout.LayoutParams {
+        val p = LinearLayout.LayoutParams(w, h, weight)
+        p.setMargins(dp(left), dp(top), dp(right), dp(bottom))
+        return p
+    }
+}
