@@ -8,6 +8,8 @@
 
 同时包含完整的药品管理、服药记录、库存与购药提醒。
 
+**下载安装**：[Releases · 最新版本](https://github.com/Domain/med-reminder/releases/latest) — 手机浏览器打开，下载 `med-reminder-v1.4.apk` 直接安装即可。CI 每次构建的包与 Release 附件同一签名，可以互相覆盖升级。
+
 > 仓库里还有一份纯前端的网页原型（根目录 `index.html`），用来在电脑上快速确认交互与视觉，不需要装 APK。
 
 ---
@@ -80,15 +82,15 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 2. 点进最新一次成功的 run
 3. 页面底部 **Artifacts** → 下载 `med-reminder-debug-apk`（内含 `.apk`，安装前需解压）
 
-打 tag 会自动发 Release 并附上 APK：
+打 tag 会自动发 Release 并附上 APK（tag 名建议与 `versionName` 一致）：
 
 ```bash
-git tag v1.2 && git push origin v1.2
+git tag -a v1.4 -m "记得吃药 v1.4" && git push origin v1.4
 ```
 
 > 产物是 debug 签名，证书固定为仓库内的 `android/keystore/debug.jks`（口令 `android`，**仅供调试**）。本地构建和 CI 共用这一份 key，所以任意两轮构建出来的包都能互相覆盖升级。该 key 与 1.0 / 1.1 版本同源（证书 SHA-256 `912f7cc6…a9945`），因此新包可直接覆盖安装旧版本、保留本地记录。上架应用商店请另外配置 release keystore 与 secrets。
 >
-> 注意：v1.1 及更早的包是用你本机自动生成的 debug key 签的，与这份 key 不同，换成 CI 包时需要**先卸载一次**（本地 SharedPreferences 里的记录会清空）。
+> 历史包袱：1.2 / 1.3 两版用的是另一份 key（`da6baffc…`），与当前版本不兼容；装过这两版的话需要卸载一次。**签名身份一旦发布就不要再改**，否则每次都要用户卸载。
 
 ## 装上之后（小米 / MIUI 必做）
 
