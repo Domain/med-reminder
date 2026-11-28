@@ -181,6 +181,7 @@ class ReminderScheduleTest {
      */
     @Test
     fun `隐私模式设置能随备份写出并读回`() {
+        dueDose()                  // importBackup 要求备份里至少有一条药品或记录
         Store.hideName = true
         val backup = Store.exportBackup()
         assertTrue(
