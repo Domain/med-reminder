@@ -173,18 +173,23 @@ class ReminderScheduleTest {
         assertFalse("展开正文不能带药名，实际=$big", big.contains("测试药"))
     }
 
+    /**
+     * 设置必须随备份一起走：备份 → 清空 → 恢复，开关不能丢。
+     * 这里走 exportBackup / importBackup 而不是直接读 SharedPreferences ——
+     * Store 是单例且 prefs 只在首次 init 时绑定，Robolectric 的每个用例数据目录是独立的，
+     * 直接读 prefs 拿到的是空文件，测不出真实行为。
+     */
     @Test
-    fun `隐私模式设置能落盘并在重启后读回`() {
+    fun `隐私模式设置能随备份写出并读回`() {
         Store.hideName = true
-        Store.save()
+        val backup = Store.exportBackup()
+        assertTrue(
+            "备份里应带 hideName=true，实际=$backup",
+            Regex("\"hideName\"\\s*:\\s*true").containsMatchIn(backup)
+        )
 
-        val raw = ctx.getSharedPreferences(Store.PREF, Context.MODE_PRIVATE)
-            .getString("data", "").orEmpty()
-        assertTrue("hideName 应写进数据串，实际=$raw", raw.contains("\"hideName\":true"))
-
-        // 模拟重启：把内存值清空后重新解析同一份数据
         Store.hideName = false
-        Store.exportBackup().let { Store.importBackup(it) }
+        Store.importBackup(backup)
         assertTrue("恢复备份后隐私模式应保持开启", Store.hideName)
     }
 }
