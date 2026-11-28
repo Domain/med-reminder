@@ -75,6 +75,10 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
         }
+        // 启动后静默查一次更新（6 小时内只查一次），不阻塞首屏
+        ticker.postDelayed({
+            if (!isFinishing && !isDestroyed) autoCheckUpdate()
+        }, 2_500L)
     }
 
     override fun onResume() {
@@ -1013,6 +1017,16 @@ class MainActivity : Activity() {
         row2(g, "记得吃药", "版本 ${appVersion()} · MIT License", null, first = true)
         row2(g, "作者", "© 2026 Domain", null)
 
+        val updRow = row2(g, "检查更新", "从 GitHub Release 下载新版本", null)
+        updRow.isClickable = true
+        updRow.setOnClickListener { manualCheckUpdate() }
+
+        switchRow(
+            g, "自动检查更新",
+            "启动时向 GitHub 查询一次，6 小时内不重复请求",
+            Store.autoUpdate
+        ) { Store.autoUpdate = it; Store.save(); afterChange() }
+
         val repoRow = row2(g, "源码仓库", REPO_URL.removePrefix("https://"), null)
         repoRow.isClickable = true
         repoRow.setOnClickListener { openUrl(REPO_URL) }
@@ -1570,6 +1584,128 @@ class MainActivity : Activity() {
             .setView(sv)
             .setPositiveButton("知道了", null)
             .show()
+    }
+
+    /* ======================= 自动更新 ======================= */
+
+    private var updateBusy = false
+
+    /** 设置页手动点「检查更新」 */
+    private fun manualCheckUpdate() {
+        if (updateBusy) { toast("正在检查，请稍候"); return }
+        updateBusy = true
+        toast("正在检查更新…")
+        Updater.check(this) { r ->
+            updateBusy = false
+            if (isFinishing || isDestroyed) return@check
+            val rel = r.release
+            if (rel == null) {
+                AlertDialog.Builder(this)
+                    .setTitle("检查失败")
+                    .setMessage(r.error ?: "未知错误")
+                    .setPositiveButton("知道了", null)
+                    .show()
+                return@check
+            }
+            if (!Updater.isNewer(rel.version, appVersion())) {
+                AlertDialog.Builder(this)
+                    .setTitle("已是最新版本")
+                    .setMessage("当前 ${appVersion()}，GitHub 上最新为 ${rel.tag}。")
+                    .setPositiveButton("知道了", null)
+                    .show()
+                return@check
+            }
+            showUpdateDialog(rel, auto = false)
+        }
+    }
+
+    /** 启动后静默检查，有新版才出声 */
+    private fun autoCheckUpdate() {
+        if (!Store.autoUpdate) return
+        if (!Updater.shouldAutoCheck(this)) return
+        Updater.markChecked(this)
+        Updater.check(this) { r ->
+            val rel = r.release ?: return@check
+            if (!Updater.isNewer(rel.version, appVersion())) return@check
+            if (isFinishing || isDestroyed) return@check
+            showUpdateDialog(rel, auto = true)
+        }
+    }
+
+    private fun showUpdateDialog(rel: Updater.Release, auto: Boolean) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(4))
+        }
+        val sizeTxt = if (rel.apkSize > 0) " · ${"%.1f".format(rel.apkSize / 1048576.0)} MB" else ""
+        box.addView(tv("${appVersion()} → ${rel.version}$sizeTxt", 13f, C.mint, true))
+
+        val notes = if (rel.notes.isEmpty()) "这个版本没有附带更新说明。" else rel.notes
+        val body = TextView(this).apply {
+            text = notes
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(C.text2)
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+        val sv = ScrollView(this).apply { addView(body, lp(MATCH, WRAP)) }
+        val long = notes.length > 320 || notes.count { it == '\n' } > 9
+        box.addView(sv, lp(MATCH, if (long) dp(220) else WRAP).also { it.topMargin = dp(12) })
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (auto) "发现新版本 ${rel.tag}" else "可更新到 ${rel.version}")
+            .setView(box)
+            .setPositiveButton("立即更新", null)
+            .setNegativeButton("稍后", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dlg.dismiss()
+            startDownload(rel)
+        }
+    }
+
+    private fun startDownload(rel: Updater.Release) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(4))
+        }
+        val pct = tv("0%", 15f, C.text, true)
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+            .apply { max = 100; progress = 0 }
+        box.addView(pct)
+        box.addView(bar, lp(MATCH, WRAP).also { it.topMargin = dp(10) })
+        box.addView(
+            tv("正在从 GitHub 下载 ${rel.tag}，请勿退出", 11.5f, C.muted),
+            lp(MATCH, WRAP).also { it.topMargin = dp(10) }
+        )
+
+        var cancelled = false
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("下载更新")
+            .setView(box)
+            .setCancelable(false)
+            .setNegativeButton("取消") { _, _ -> cancelled = true }
+            .create()
+        dlg.show()
+
+        Updater.download(
+            this, rel,
+            onProgress = { p -> pct.text = "$p%"; bar.progress = p },
+            cb = cb@{ file, err ->
+                runCatching { if (dlg.isShowing) dlg.dismiss() }
+                if (cancelled || isFinishing || isDestroyed) return@cb
+                if (file == null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("下载失败")
+                        .setMessage(err ?: "未知错误")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                    return@cb
+                }
+                val msg = Updater.install(this, file)
+                if (msg != null) toast(msg)
+            }
+        )
     }
 
     private fun openAppSettings() {

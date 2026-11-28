@@ -105,6 +105,9 @@ object Store {
      */
     var hideName = false
 
+    /** 启动时自动向 GitHub 查询新版本（6 小时内只查一次） */
+    var autoUpdate = true
+
     private var loaded = false
 
     fun init(ctx: Context) {
@@ -133,6 +136,7 @@ object Store {
         root.put("quietEnd", quietEnd)
         root.put("catchupHours", catchupHours)
         root.put("hideName", hideName)
+        root.put("autoUpdate", autoUpdate)
         prefs.edit().putString("data", root.toString()).apply()
     }
 
@@ -229,6 +233,7 @@ object Store {
         quietEnd = st.optString("quietEnd", quietEnd)
         catchupHours = st.optInt("catchupHours", catchupHours)
         hideName = st.optBoolean("hideName", hideName)
+        autoUpdate = st.optBoolean("autoUpdate", autoUpdate)
     }
 
     /* ---------------- 备份 / 恢复 ---------------- */
@@ -246,7 +251,7 @@ object Store {
             put("nagMin", nagMin); put("escalate", escalate)
             put("sound", sound); put("vibrate", vibrate); put("quiet", quiet)
             put("quietStart", quietStart); put("quietEnd", quietEnd); put("catchupHours", catchupHours)
-            put("hideName", hideName)
+            put("hideName", hideName); put("autoUpdate", autoUpdate)
         })
         return root.toString(2)
     }
