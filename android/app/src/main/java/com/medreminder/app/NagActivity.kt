@@ -115,9 +115,12 @@ class NagActivity : Activity() {
             late < 1440 -> "已超时 ${late / 60} 小时 ${late % 60} 分"
             else -> "已超时 ${late / 1440} 天"
         }
+        // 隐私模式：锁屏是全屏公开可见的，这里不能出现药名、剂量、用法、备注
+        val hide = Store.hideName
+
         root.addView(tvView(over, 12.5f, tint).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP))
         root.addView(
-            tvView(dose.med.name, 30f, Color.WHITE, true).apply {
+            tvView(if (hide) "该吃药了" else dose.med.name, 30f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
                 setLineSpacing(dp(4).toFloat(), 1f)
             },
@@ -125,13 +128,17 @@ class NagActivity : Activity() {
         )
         root.addView(
             tvView(
-                "${Store.fmtStock(dose.med.doseAmount)}${dose.med.doseUnit} · ${dose.med.food}" +
-                        if (dose.med.strength.isNotEmpty()) " · ${dose.med.strength}" else "",
+                if (hide) {
+                    "具体药品已隐藏 · 打开 App 查看"
+                } else {
+                    "${Store.fmtStock(dose.med.doseAmount)}${dose.med.doseUnit} · ${dose.med.food}" +
+                            if (dose.med.strength.isNotEmpty()) " · ${dose.med.strength}" else ""
+                },
                 14f, 0xB3FFFFFF.toInt()
             ).apply { gravity = Gravity.CENTER },
             lp(MATCH, WRAP)
         )
-        if (dose.med.notes.isNotEmpty()) {
+        if (!hide && dose.med.notes.isNotEmpty()) {
             root.addView(
                 tvView(dose.med.notes, 12f, 0x88FFFFFF.toInt()).apply {
                     gravity = Gravity.CENTER

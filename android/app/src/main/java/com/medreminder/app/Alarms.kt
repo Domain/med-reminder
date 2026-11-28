@@ -98,6 +98,8 @@ object Notifier {
         ensureChannels(ctx)
         val m = dose.med
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        // 隐私模式：通知栏会出现在锁屏、下拉栏、手环上，这里换掉所有药品信息
+        val hide = Store.hideName
 
         val overdue = Duration.between(dose.at(), LocalDateTime.now()).toMinutes()
         val overTxt = when {
@@ -107,8 +109,19 @@ object Notifier {
             else -> "已超时 ${overdue / 1440} 天"
         }
 
-        val big = "$overTxt\n${m.doseAmount.toInt()}${m.doseUnit} · ${m.food}" +
-                if (m.notes.isNotEmpty()) "\n${m.notes}" else ""
+        val title: String
+        val short: String
+        val big: String
+        if (hide) {
+            title = "该吃药了"
+            short = "$overTxt · 打开 App 查看"
+            big = "$overTxt\n具体药品已隐藏（隐私模式）"
+        } else {
+            title = "该吃药了 · ${m.name}"
+            short = "${dose.time.format(DateTimeFormatter.ofPattern(TF))} · ${m.doseAmount.toInt()}${m.doseUnit} · ${m.food} · $overTxt"
+            big = "$overTxt\n${m.doseAmount.toInt()}${m.doseUnit} · ${m.food}" +
+                    if (m.notes.isNotEmpty()) "\n${m.notes}" else ""
+        }
 
         val channelId = when {
             Store.sound && Store.vibrate -> CH_ALARM
@@ -118,8 +131,8 @@ object Notifier {
         }
         val b = Notification.Builder(ctx, channelId)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("该吃药了 · ${m.name}")
-            .setContentText("${dose.time.format(DateTimeFormatter.ofPattern(TF))} · ${m.doseAmount.toInt()}${m.doseUnit} · ${m.food} · $overTxt")
+            .setContentTitle(title)
+            .setContentText(short)
             .setStyle(Notification.BigTextStyle().bigText(big))
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
@@ -153,7 +166,7 @@ object Notifier {
         val b = Notification.Builder(ctx, "med_info")
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("该买药了")
-            .setContentText(text)
+            .setContentText(if (Store.hideName) "有药品库存不足，打开 App 查看" else text)
             .setContentIntent(contentIntent(ctx))
             .setAutoCancel(true)
             .build()

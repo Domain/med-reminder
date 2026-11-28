@@ -99,6 +99,12 @@ object Store {
     var quietEnd = "07:00"
     var catchupHours = 12
 
+    /**
+     * 隐私模式：通知栏、锁屏全屏提醒、手环镜像里都不出现药名、剂量、用法、备注，
+     * 只说「该吃药了」。仓库里的数据本身不变，App 内正常显示。
+     */
+    var hideName = false
+
     private var loaded = false
 
     fun init(ctx: Context) {
@@ -126,6 +132,7 @@ object Store {
         root.put("quietStart", quietStart)
         root.put("quietEnd", quietEnd)
         root.put("catchupHours", catchupHours)
+        root.put("hideName", hideName)
         prefs.edit().putString("data", root.toString()).apply()
     }
 
@@ -221,6 +228,7 @@ object Store {
         quietStart = st.optString("quietStart", quietStart)
         quietEnd = st.optString("quietEnd", quietEnd)
         catchupHours = st.optInt("catchupHours", catchupHours)
+        hideName = st.optBoolean("hideName", hideName)
     }
 
     /* ---------------- 备份 / 恢复 ---------------- */
@@ -238,6 +246,7 @@ object Store {
             put("nagMin", nagMin); put("escalate", escalate)
             put("sound", sound); put("vibrate", vibrate); put("quiet", quiet)
             put("quietStart", quietStart); put("quietEnd", quietEnd); put("catchupHours", catchupHours)
+            put("hideName", hideName)
         })
         return root.toString(2)
     }

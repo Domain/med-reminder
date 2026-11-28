@@ -1,6 +1,8 @@
 package com.medreminder.app
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +44,7 @@ class ReminderScheduleTest {
         Store.nagMin = 5
         Store.escalate = true
         Store.quiet = false
+        Store.hideName = false
         // 清掉上一次测试留下的闹钟，避免互相干扰
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         shadowOf(am).scheduledAlarms.map { it.operation }.forEach { am.cancel(it) }
@@ -142,5 +145,46 @@ class ReminderScheduleTest {
             "已确认后 20 分钟内不应再有唤醒，实际闹钟=${scheduledTriggers()}",
             scheduledTriggers().any { it in (now - 1_000)..(now + 20 * 60_000) }
         )
+    }
+
+    /* ---------------- 隐私模式 ---------------- */
+
+    @Test
+    fun `隐私模式开启后通知里不出现药名`() {
+        val dose = dueDose()                    // 药名固定为「测试药」
+        Store.hideName = true
+
+        Notifier.showDose(ctx, dose, 1)
+
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val n = shadowOf(nm).allNotifications.lastOrNull()
+        assertNotNull("隐私模式下仍应发出提醒", n)
+
+        fun extra(key: String): String =
+            n!!.extras.getCharSequence(key)?.toString().orEmpty()
+
+        val title = extra(Notification.EXTRA_TITLE)
+        val text = extra(Notification.EXTRA_TEXT)
+        val big = extra(Notification.EXTRA_BIG_TEXT)
+
+        assertTrue("标题应保留「该吃药了」，实际=$title", title.contains("该吃药"))
+        assertFalse("标题不能带药名，实际=$title", title.contains("测试药"))
+        assertFalse("正文不能带药名，实际=$text", text.contains("测试药"))
+        assertFalse("展开正文不能带药名，实际=$big", big.contains("测试药"))
+    }
+
+    @Test
+    fun `隐私模式设置能落盘并在重启后读回`() {
+        Store.hideName = true
+        Store.save()
+
+        val raw = ctx.getSharedPreferences(Store.PREF, Context.MODE_PRIVATE)
+            .getString("data", "").orEmpty()
+        assertTrue("hideName 应写进数据串，实际=$raw", raw.contains("\"hideName\":true"))
+
+        // 模拟重启：把内存值清空后重新解析同一份数据
+        Store.hideName = false
+        Store.exportBackup().let { Store.importBackup(it) }
+        assertTrue("恢复备份后隐私模式应保持开启", Store.hideName)
     }
 }

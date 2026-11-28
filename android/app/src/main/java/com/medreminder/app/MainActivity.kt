@@ -914,6 +914,13 @@ class MainActivity : Activity() {
         }
         g.addView(seg2)
 
+        g = group("隐私")
+        switchRow(
+            g, "隐藏药品名",
+            "通知栏、锁屏全屏提醒、手环镜像只显示「该吃药了」，不出现药名、剂量、用法和备注。App 内照常显示，下次提醒起生效。",
+            Store.hideName, first = true
+        ) { Store.hideName = it; Store.save(); afterChange() }
+
         g = group("权限与保活")
         val notifOk = Notifier.canNotify(this)
         permissionRow(g, "通知权限", if (notifOk) "已开启" else "未开启，提醒无法送达", notifOk, "去开启", first = true) {
@@ -941,8 +948,9 @@ class MainActivity : Activity() {
         val bandTip = tv(
             "手环跑的是 RTOS，不能安装第三方 App。可行做法是让手机通知镜像到手环：\n" +
                     "1. 小米运动健康 → 设备 → 通知与来电 → 应用通知 → 打开「记得吃药」\n" +
-                    "2. 保持蓝牙连接，提醒时手环会震动并显示药名\n" +
-                    "3. 仍然需要在手机上点「已吃了」，提醒才会停",
+                    "2. 保持蓝牙连接，提醒时手环会震动并显示" +
+                    (if (Store.hideName) "「该吃药了」（已开启隐私模式，不显示药名）" else "药名") +
+                    "\n3. 仍然需要在手机上点「已吃了」，提醒才会停",
             12f, C.text2
         ).apply { setLineSpacing(dp(5).toFloat(), 1f) }
         g.addView(bandTip, lp(MATCH, WRAP, 0f, 0, dp(14), 0, dp(10)))
@@ -1120,12 +1128,15 @@ class MainActivity : Activity() {
         return r
     }
 
-    private fun switchRow(g: LinearLayout, title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    private fun switchRow(
+        g: LinearLayout, title: String, sub: String, value: Boolean,
+        first: Boolean = false, onChange: (Boolean) -> Unit
+    ) {
         val sw = Switch(this).apply {
             isChecked = value
             setOnCheckedChangeListener { _, checked -> onChange(checked) }
         }
-        row2(g, title, sub, sw)
+        row2(g, title, sub, sw, first)
     }
 
     private fun permissionRow(
