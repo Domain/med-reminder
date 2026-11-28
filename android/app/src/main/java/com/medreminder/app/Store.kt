@@ -499,6 +499,33 @@ object Store {
         save()
     }
 
+    /**
+     * 推迟到期后仍要提醒的时刻（毫秒）。
+     * 这是「推迟」之后唯一的唤醒依据——原先只按剂次时间排闹钟，
+     * 而推迟中的剂次已被 pendingDoses 排除、剂次时间又已过去，于是永远不会再排，
+     * 结果就是点完「推迟 10 分钟」之后彻底静默。
+     */
+    fun nextSnoozeAt(): Long? {
+        val nowMs = System.currentTimeMillis()
+        var best: Long? = null
+        for ((k, v) in snoozes) {
+            if (v <= nowMs) continue
+            val dose = doseByKey(k) ?: continue
+            if (statusOf(dose) != "pending") continue
+            if (best == null || v < best) best = v
+        }
+        return best
+    }
+
+    /** 清掉已经到期的推迟记录，避免 map 无限增长 */
+    fun pruneSnoozes() {
+        val nowMs = System.currentTimeMillis()
+        val dead = snoozes.filterValues { it <= nowMs }.keys.toList()
+        if (dead.isEmpty()) return
+        dead.forEach { snoozes.remove(it) }
+        save()
+    }
+
     fun undoLog(id: String): Boolean {
         val idx = logs.indexOfFirst { it.id == id }
         if (idx < 0) return false

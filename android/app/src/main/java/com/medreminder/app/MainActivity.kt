@@ -869,6 +869,21 @@ class MainActivity : Activity() {
         }
         g.addView(seg)
 
+        // 诊断：用户自己能确认系统是不是真的排上了下一次唤醒
+        val wake = Alarms.nextWakeAtMs(this)
+        val wakeTxt = if (wake == null) "暂无计划（没有待服或待提醒）" else {
+            val mins = (wake - System.currentTimeMillis()) / 60_000L
+            val hm = java.time.Instant.ofEpochMilli(wake)
+                .atZone(ZoneId.systemDefault()).toLocalTime()
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            when {
+                mins <= 0L -> "$hm · 即刻"
+                mins < 60L -> "$hm · $mins 分钟后"
+                else -> "$hm · ${mins / 60} 小时 ${mins % 60} 分后"
+            }
+        }
+        row2(g, "下次唤醒", wakeTxt, null)
+
         switchRow(g, "超时加密", "超时 15 分钟缩短到 3 分钟，1 小时后再缩到 2 分钟", Store.escalate) {
             Store.escalate = it; Store.save(); afterChange()
         }

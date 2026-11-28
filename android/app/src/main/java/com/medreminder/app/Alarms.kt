@@ -161,13 +161,15 @@ object Notifier {
     }
 }
 
-/** 精确闹钟调度：到点闹钟 + 未确认时的重复提醒链 */
+/** 精确闹钟调度：到点闹钟 + 未确认时的重复提醒链（含推迟到期） */
 object Alarms {
 
     const val ACTION_DOSE = "com.medreminder.action.DOSE_ALARM"
     const val ACTION_NAG = "com.medreminder.action.NAG_ALARM"
     private const val REQ_DOSE = 100
     private const val REQ_NAG = 101
+    private const val REQ_NAG_BACKUP = 102
+    private const val META = "nag_meta"
 
     fun canExact(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -185,48 +187,112 @@ object Alarms {
         )
     }
 
-    /** 安排下一次到点闹钟（AlarmClock 类，最可靠，会显示闹钟图标） */
-    fun scheduleNextDose(ctx: Context) {
-        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-        val pi = pending(ctx, ACTION_DOSE, REQ_DOSE)
-        val next = Store.nextFutureDose(LocalDateTime.now())
-        if (next == null) {
-            am.cancel(pi)
-            return
+    private fun showApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 91, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /* ---------------- 提醒记账（哪一条、上次几点响的） ---------------- */
+
+    private fun meta(ctx: Context) = ctx.getSharedPreferences(META, Context.MODE_PRIVATE)
+
+    fun lastNagAt(ctx: Context, key: String): Long = meta(ctx).getLong(key, 0L)
+
+    fun markNagged(ctx: Context, key: String) {
+        meta(ctx).edit().putLong(key, System.currentTimeMillis()).apply()
+    }
+
+    /** 确认（吃/推迟/跳过）后清掉记账，下次该响时立即响 */
+    fun clearNagMark(ctx: Context, key: String) {
+        meta(ctx).edit().remove(key).apply()
+    }
+
+    /** 是否已经到该响的时候（force 时无条件） */
+    fun dueToNag(ctx: Context, dose: Dose, force: Boolean = false): Boolean {
+        if (force) return true
+        val last = lastNagAt(ctx, dose.key)
+        if (last <= 0L) return true
+        return System.currentTimeMillis() - last >= nagIntervalMs(dose) - 5_000L
+    }
+
+    /** 真正弹一次：通知 + 全屏提醒，并记下时间 */
+    fun nagNow(ctx: Context, dose: Dose) {
+        Notifier.showDose(ctx, dose, 1)
+        markNagged(ctx, dose.key)
+    }
+
+    /**
+     * 下一次该响的绝对时间（毫秒）。
+     * 有待确认剂次 → 按重复间隔；只剩推迟中的 → 取最早到期时间。
+     */
+    fun nextNagAtMs(ctx: Context, nowMs: Long = System.currentTimeMillis()): Long? {
+        val first = Store.pendingDoses(LocalDateTime.now()).firstOrNull()
+        if (first != null) {
+            val last = lastNagAt(ctx, first.key)
+            if (last <= 0L) return nowMs + 1_000L
+            return maxOf(nowMs + 5_000L, last + nagIntervalMs(first))
         }
-        var trigger = next.at().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        if (trigger < System.currentTimeMillis() + 1000) trigger = System.currentTimeMillis() + 3000
+        return Store.nextSnoozeAt()
+    }
 
-        val show = PendingIntent.getActivity(
-            ctx, 91, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+    /** 设置页展示用：下一次唤醒时刻 */
+    fun nextWakeAtMs(ctx: Context): Long? {
+        val nowMs = System.currentTimeMillis()
+        val doseAt = Store.nextFutureDose(LocalDateTime.now())
+            ?.at()?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+        return listOfNotNull(doseAt, nextNagAtMs(ctx, nowMs)).minOrNull()
+    }
 
+    /* ---------------- 排程 ---------------- */
+
+    private fun setWake(ctx: Context, action: String, req: Int, triggerMs: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = pending(ctx, action, req)
+        val at = maxOf(triggerMs, System.currentTimeMillis() + 1_000L)
         try {
+            // 用 AlarmClock 而非 setExactAndAllowWhileIdle：
+            // Doze 下后者每个 app 只能约 9 分钟响一次，3/5 分钟级的重复提醒会被系统拉长甚至丢掉；
+            // AlarmClock 不受该限制，MIUI 也按闹钟对待，存活率高得多。
             if (canExact(ctx)) {
-                am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, show), pi)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, showApp(ctx)), pi)
             } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             }
         } catch (e: SecurityException) {
-            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi) }
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
         }
     }
 
-    fun scheduleNag(ctx: Context, delayMs: Long) {
+    /** 一次性重排两种唤醒：到点剂次 + 未确认 / 推迟到期 */
+    fun scheduleWake(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-        val pi = pending(ctx, ACTION_NAG, REQ_NAG)
-        val trigger = System.currentTimeMillis() + delayMs
-        try {
-            if (canExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
-        } catch (e: SecurityException) {
-            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi) }
+        val nowMs = System.currentTimeMillis()
+
+        val nextDoseAt = Store.nextFutureDose(LocalDateTime.now())
+            ?.at()?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+        if (nextDoseAt == null) {
+            am.cancel(pending(ctx, ACTION_DOSE, REQ_DOSE))
+        } else {
+            setWake(ctx, ACTION_DOSE, REQ_DOSE, nextDoseAt)
+        }
+
+        val nagAt = nextNagAtMs(ctx, nowMs)
+        if (nagAt == null) {
+            cancelNag(ctx)
+        } else {
+            setWake(ctx, ACTION_NAG, REQ_NAG, nagAt)
+            // 兜底：90 秒后再醒一次，主闹钟若被系统丢掉还有这一跳接上（幂等，不会重复打扰）
+            setWake(ctx, ACTION_NAG, REQ_NAG_BACKUP, nagAt + 90_000L)
         }
     }
+
+    /** 兼容旧调用名 */
+    fun scheduleNextDose(ctx: Context) = scheduleWake(ctx)
 
     fun cancelNag(ctx: Context) {
-        ctx.getSystemService(AlarmManager::class.java)?.cancel(pending(ctx, ACTION_NAG, REQ_NAG))
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        am.cancel(pending(ctx, ACTION_NAG, REQ_NAG))
+        am.cancel(pending(ctx, ACTION_NAG, REQ_NAG_BACKUP))
     }
 
     /** 未确认时的提醒间隔：基础间隔，超时越久越密，免打扰时段放慢 */
@@ -250,35 +316,42 @@ object Alarms {
         else !now.isBefore(s) || now.isBefore(e)
     }
 
-    /** 任何一次状态变化后重新对账 */
+    /**
+     * 任何一次状态变化后对账：只重排，不主动弹，避免每次开 App 都响。
+     * 若某条待办从未记过提醒时间（比如闹钟被系统拦了），这里补记一次，
+     * 让下一跳按间隔走，而不是立刻弹出来打扰正在看 App 的人。
+     */
     fun reconcile(ctx: Context) {
         Store.init(ctx)
-        val pending = Store.pendingDoses(LocalDateTime.now())
+        Store.pruneSnoozes()
         Notifier.ensureChannels(ctx)
+        val pending = Store.pendingDoses(LocalDateTime.now())
         if (pending.isEmpty()) {
             Notifier.cancel(ctx)
-            cancelNag(ctx)
         } else {
-            scheduleNag(ctx, 60_000L)
+            val first = pending.first()
+            if (lastNagAt(ctx, first.key) <= 0L) markNagged(ctx, first.key)
         }
-        scheduleNextDose(ctx)
+        scheduleWake(ctx)
     }
 }
 
 class AlarmReceiver : BroadcastReceiver() {
+
     override fun onReceive(ctx: Context, intent: Intent) {
         Store.init(ctx)
+        Store.pruneSnoozes()
         val pending = Store.pendingDoses(LocalDateTime.now())
         if (pending.isEmpty()) {
             Notifier.cancel(ctx)
             Alarms.cancelNag(ctx)
-            Alarms.scheduleNextDose(ctx)
+            Alarms.scheduleWake(ctx)
             return
         }
         val dose = pending.first()
-        Notifier.showDose(ctx, dose, 1)
-        Alarms.scheduleNag(ctx, Alarms.nagIntervalMs(dose))
-        Alarms.scheduleNextDose(ctx)
+        // 幂等：不到间隔就只重排，不重复打扰（主闹钟与兜底闹钟会各来一次）
+        if (Alarms.dueToNag(ctx, dose)) Alarms.nagNow(ctx, dose)
+        Alarms.scheduleWake(ctx)
     }
 }
 
@@ -298,14 +371,9 @@ class ActionReceiver : BroadcastReceiver() {
             ACT_SNOOZE -> Store.snoozeDose(key, 10)
             ACT_SKIP -> Store.skip(key, "通知栏跳过")
         }
+        Alarms.clearNagMark(ctx, key)
         Notifier.cancel(ctx)
-        val pending = Store.pendingDoses(LocalDateTime.now())
-        if (pending.isEmpty()) {
-            Alarms.cancelNag(ctx)
-        } else {
-            Alarms.scheduleNag(ctx, if (intent.action == ACT_SNOOZE) 10 * 60_000L else 30_000L)
-        }
-        Alarms.scheduleNextDose(ctx)
+        Alarms.reconcile(ctx)
     }
 }
 

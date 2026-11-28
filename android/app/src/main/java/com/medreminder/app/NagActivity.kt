@@ -190,6 +190,7 @@ class NagActivity : Activity() {
         val k = key ?: return
         val dose = Store.doseByKey(k) ?: return
         Store.take(k, source = "fullscreen")
+        Alarms.clearNagMark(this, k)
         Notifier.cancel(this)
         Alarms.reconcile(this)
         finish()
@@ -198,6 +199,7 @@ class NagActivity : Activity() {
     private fun snooze() {
         val k = key ?: return
         Store.snoozeDose(k, 10)
+        Alarms.clearNagMark(this, k)
         Notifier.cancel(this)
         Alarms.reconcile(this)
         finish()
@@ -206,6 +208,7 @@ class NagActivity : Activity() {
     private fun skip() {
         val k = key ?: return
         Store.skip(k, "全屏提醒中选择跳过")
+        Alarms.clearNagMark(this, k)
         Notifier.cancel(this)
         Alarms.reconcile(this)
         finish()

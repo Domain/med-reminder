@@ -9,7 +9,7 @@
 
 同时包含完整的药品管理、服药记录、库存与购药提醒。
 
-**下载安装**：[Releases · 最新版本](https://github.com/Domain/med-reminder/releases/latest) — 手机浏览器打开，下载 `med-reminder-v1.4.apk` 直接安装即可。CI 每次构建的包与 Release 附件同一签名，可以互相覆盖升级。
+**下载安装**：[Releases · 最新版本](https://github.com/Domain/med-reminder/releases/latest) — 手机浏览器打开，下载最新的 `med-reminder-v*.apk` 直接安装即可。CI 每次构建的包与 Release 附件同一签名，可以互相覆盖升级。
 
 > 仓库里还有一份纯前端的网页原型（根目录 `index.html`），用来在电脑上快速确认交互与视觉，不需要装 APK。
 
