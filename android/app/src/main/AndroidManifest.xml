@@ -45,6 +45,15 @@
             android:taskAffinity=""
             android:theme="@style/NagTheme" />
 
+        <!-- 下拉通知点进来的快捷操作面板：不依赖系统是否渲染通知按钮 -->
+        <activity
+            android:name=".QuickActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/QuickTheme" />
+
         <receiver
             android:name=".AlarmReceiver"
             android:exported="false" />

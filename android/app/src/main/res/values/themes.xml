@@ -12,6 +12,17 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
+    <!-- 下拉通知点进来的小面板，按对话框样式浮在通知栏上方 -->
+    <style name="QuickTheme" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:colorPrimary">#FF3DDC97</item>
+        <item name="android:colorAccent">#FF3DDC97</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:textColorPrimary">#FFE9F0F8</item>
+    </style>
+
     <style name="NagTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorPrimary">#FF3DDC97</item>
         <item name="android:windowBackground">#FF070A0E</item>

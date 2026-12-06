@@ -71,8 +71,12 @@ object Notifier {
         return true
     }
 
+    /**
+     * 点通知正文直接进入快捷操作面板，而不是 App 首页。
+     * 部分 ROM 会折叠/隐藏通知里的 addAction 按钮，这条路径始终可用。
+     */
     private fun contentIntent(ctx: Context): PendingIntent {
-        val i = Intent(ctx, MainActivity::class.java)
+        val i = Intent(ctx, QuickActionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(ctx, 90, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -133,7 +137,10 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(short)
-            .setStyle(Notification.BigTextStyle().bigText(big))
+            .setStyle(
+                Notification.BigTextStyle().bigText(big)
+                    .setSummaryText("点这条通知：已吃了 / 推迟 / 跳过")
+            )
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
