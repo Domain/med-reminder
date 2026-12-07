@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统下拉通知的自定义布局：把三个操作按钮直接画进通知里，
+     不依赖 ROM 是否渲染 addAction（MIUI 会把闹钟类通知折叠成白色静默卡片并隐藏按钮） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
+
+    <TextView
+        android:id="@+id/n_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="该吃药了"
+        android:textColor="#FFE9F0F8"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/n_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="已超时"
+        android:textColor="#FFB0BEC8"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp">
+
+        <TextView
+            android:id="@+id/n_take"
+            android:layout_width="0dp"
+            android:layout_weight="1.1"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="已吃了"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#FF04231A"
+            android:background="@drawable/notify_btn_mint" />
+
+        <TextView
+            android:id="@+id/n_snooze"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:gravity="center"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="推迟10分钟"
+            android:textSize="12sp"
+            android:textColor="#FFE9F0F8"
+            android:background="@drawable/notify_btn_ghost" />
+
+        <TextView
+            android:id="@+id/n_skip"
+            android:layout_width="0dp"
+            android:layout_weight="0.75"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:gravity="center"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="跳过"
+            android:textSize="12sp"
+            android:textColor="#FFE9F0F8"
+            android:background="@drawable/notify_btn_ghost" />
+    </LinearLayout>
+</LinearLayout>

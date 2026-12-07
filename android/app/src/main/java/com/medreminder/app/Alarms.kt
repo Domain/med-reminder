@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.os.Build
 import android.provider.Settings
+import android.widget.RemoteViews
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -22,10 +23,13 @@ import java.time.format.DateTimeFormatter
 /** 通知：高优先级闹钟类通知，可被小米手环镜像 */
 object Notifier {
 
-    const val CH_ALARM = "med_alarm_v3"
-    const val CH_SOUND = "med_alarm_sound_v3"
-    const val CH_VIB = "med_alarm_vib_v3"
-    const val CH_QUIET = "med_alarm_quiet_v3"
+    // 渠道 ID 必须换新：Android 一旦创建渠道，importance 就被系统锁定，
+    // 改代码里的值不会影响已安装的旧渠道。v4 让所有渠道都重新按 HIGH 创建，
+    // 避免 MIUI / HyperOS 把提醒当成「静默通知」折成白色小卡片并藏掉操作按钮。
+    const val CH_ALARM = "med_alarm_v4"
+    const val CH_SOUND = "med_alarm_sound_v4"
+    const val CH_VIB = "med_alarm_vib_v4"
+    const val CH_QUIET = "med_alarm_quiet_v4"
     const val ID_DOSE = 1001
     private const val TF = "HH:mm"
 
@@ -34,9 +38,10 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
 
         fun channel(id: String, name: String, sound: Boolean, vibrate: Boolean, desc: String) {
+            // 四个渠道一律 HIGH：静音只是不响铃不震动，不等于「低重要程度」。
+            // 一旦落到 DEFAULT/LOW，MIUI 会把通知折进静默区，按钮就看不见了。
             val ch = NotificationChannel(
-                id, name,
-                if (sound || vibrate) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+                id, name, NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = desc
                 enableLights(true)
@@ -90,13 +95,19 @@ object Notifier {
         )
     }
 
-    private fun action(ctx: Context, action: String, key: String, label: String, code: Int): Notification.Action {
+    private fun actionPi(ctx: Context, action: String, key: String, code: Int): PendingIntent {
         val i = Intent(ctx, ActionReceiver::class.java).setAction(action).putExtra("key", key)
-        val pi = PendingIntent.getBroadcast(
+        return PendingIntent.getBroadcast(
             ctx, code + key.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_notify), label, pi).build()
     }
+
+    private fun action(ctx: Context, action: String, key: String, label: String, code: Int): Notification.Action =
+        Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_notify),
+            label,
+            actionPi(ctx, action, key, code)
+        ).build()
 
     fun showDose(ctx: Context, dose: Dose, count: Int) {
         ensureChannels(ctx)
@@ -133,14 +144,24 @@ object Notifier {
             Store.vibrate -> CH_VIB
             else -> CH_QUIET
         }
+        // 把按钮直接画进通知布局。MIUI / HyperOS 对闹钟类通知会隐藏 addAction，
+        // 但自定义 RemoteViews 里的按钮跟着通知一起渲染，下拉栏里一定看得见。
+        val rv = RemoteViews(ctx.packageName, R.layout.notification_dose).apply {
+            setTextViewText(R.id.n_title, title)
+            setTextViewText(R.id.n_sub, short)
+            setOnClickPendingIntent(R.id.n_take, actionPi(ctx, ActionReceiver.ACT_TAKE, dose.key, 10))
+            setOnClickPendingIntent(R.id.n_snooze, actionPi(ctx, ActionReceiver.ACT_SNOOZE, dose.key, 20))
+            setOnClickPendingIntent(R.id.n_skip, actionPi(ctx, ActionReceiver.ACT_SKIP, dose.key, 30))
+        }
+
         val b = Notification.Builder(ctx, channelId)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(short)
-            .setStyle(
-                Notification.BigTextStyle().bigText(big)
-                    .setSummaryText("点这条通知：已吃了 / 推迟 / 跳过")
-            )
+            .setStyle(Notification.BigTextStyle().bigText(big))
+            .setCustomContentView(rv)
+            .setCustomBigContentView(rv)
+            .setCustomHeadsUpContentView(rv)
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
