@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自己带底色：MIUI 的「其他通知」会把通知卡片强制刷成浅灰，
+     浅色字和白描边按钮会糊掉。固定深色底，深浅主题下都清晰。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FF151C25" />
+    <corners android:radius="16dp" />
+</shape>
