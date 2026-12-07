@@ -37,6 +37,9 @@ object Notifier {
     var lastError: String? = null
     var lastSentAt: Long = 0L
 
+    /** 权限警告：照常发通知（系统自己会决定是否显示），但把问题记下来供诊断 */
+    var permissionWarning: String? = null
+
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -182,19 +185,20 @@ object Notifier {
             .addAction(action(ctx, ActionReceiver.ACT_SNOOZE, dose.key, "推迟10分钟", 20))
             .addAction(action(ctx, ActionReceiver.ACT_SKIP, dose.key, "跳过", 30))
 
+        // 权限只记录警告，不拦发送：MIUI 关掉通知开关时系统自己会静默丢掉，
+        // 但测试环境和部分 ROM 会因此拿不到通知，不能由 App 提前 return。
+        permissionWarning = when {
+            Build.VERSION.SDK_INT >= 33 && !canNotify(ctx) -> "通知权限未授予"
+            !nm.areNotificationsEnabled() -> "系统的「允许通知」总开关是关闭的"
+            else -> null
+        }
         return try {
             val n = b.build()
-            // 发送前先检查：MIUI 上「应用通知总开关」关掉时不抛异常，只是静默不显示
-            if (!canNotify(ctx)) {
-                lastError = "系统的「允许通知」开关是关闭的"
-                false
-            } else {
-                nm.cancel(ID_DOSE)
-                nm.notify(ID_DOSE, n)
-                lastSentAt = System.currentTimeMillis()
-                lastError = null
-                true
-            }
+            nm.cancel(ID_DOSE)
+            nm.notify(ID_DOSE, n)
+            lastSentAt = System.currentTimeMillis()
+            lastError = null
+            true
         } catch (e: Exception) {
             lastError = "${e.javaClass.simpleName}: ${e.message}"
             false
@@ -231,6 +235,7 @@ object Notifier {
             lines += "当前提醒渠道（${cur?.id ?: "未创建"}）：$imp"
             lines += "渠道数：${nm.notificationChannels.count { it.id in ids }}"
         }
+        permissionWarning?.let { lines += "⚠ $it（通知已提交，但系统可能不显示）" }
         lines += if (lastSentAt > 0L) {
             val t = java.time.LocalDateTime.ofInstant(
                 java.time.Instant.ofEpochMilli(lastSentAt), ZoneId.systemDefault()

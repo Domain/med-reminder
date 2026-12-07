@@ -1477,7 +1477,12 @@ class MainActivity : Activity() {
         if (dose == null) { toast("先添加一种药品"); return }
         val ok = Notifier.showDose(this, dose, 1)
         val head = if (ok) {
-            "✅ 通知已发出。请下拉通知栏查看，应该能看到带三个按钮的卡片。"
+            val warn = Notifier.permissionWarning
+            if (warn == null) {
+                "✅ 通知已提交给系统。请下拉通知栏查看，应该能看到带三个按钮的卡片。"
+            } else {
+                "⚠ 通知已提交，但发现权限问题：$warn。系统可能不会显示它。"
+            }
         } else {
             "❌ 通知发送失败：${Notifier.lastError ?: "未知原因"}"
         }
