@@ -1475,8 +1475,34 @@ class MainActivity : Activity() {
     private fun testAlarm() {
         val dose = Store.pendingDoses().firstOrNull() ?: Store.nextDose()
         if (dose == null) { toast("先添加一种药品"); return }
-        Notifier.showDose(this, dose, 1)
-        toast("已发出提醒，请查看通知栏")
+        val ok = Notifier.showDose(this, dose, 1)
+        val head = if (ok) {
+            "✅ 通知已发出。请下拉通知栏查看，应该能看到带三个按钮的卡片。"
+        } else {
+            "❌ 通知发送失败：${Notifier.lastError ?: "未知原因"}"
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(8))
+        }
+        box.addView(tv(head, 14f, if (ok) C.mint else C.red, true))
+        box.addView(tv(Notifier.diagnose(this), 12.5f, C.text2).apply {
+            setPadding(0, dp(14), 0, 0)
+            setLineSpacing(dp(4).toFloat(), 1f)
+        })
+        box.addView(
+            tv("如果显示「已发出」但通知栏看不到，去 设置 → 通知与控制中心 → 应用通知 → 记得吃药，确认总开关和「吃药提醒」类别都是开启且非静默。",
+                11.5f, C.muted).apply {
+                setPadding(0, dp(14), 0, 0)
+                setLineSpacing(dp(3).toFloat(), 1f)
+            }
+        )
+        AlertDialog.Builder(this)
+            .setTitle("提醒自检")
+            .setView(box)
+            .setPositiveButton("知道了", null)
+            .setNeutralButton("再试一次") { _, _ -> testAlarm() }
+            .show()
     }
 
     private fun afterChange() {

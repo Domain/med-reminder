@@ -33,6 +33,10 @@ object Notifier {
     const val ID_DOSE = 1001
     private const val TF = "HH:mm"
 
+    /** 最近一次通知发送失败的原因，供设置页「试一下」诊断用 */
+    var lastError: String? = null
+    var lastSentAt: Long = 0L
+
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -109,10 +113,13 @@ object Notifier {
             actionPi(ctx, action, key, code)
         ).build()
 
-    fun showDose(ctx: Context, dose: Dose, count: Int) {
+    fun showDose(ctx: Context, dose: Dose, count: Int): Boolean {
         ensureChannels(ctx)
         val m = dose.med
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: run {
+            lastError = "拿不到 NotificationManager"
+            return false
+        }
         // 隐私模式：通知栏会出现在锁屏、下拉栏、手环上，这里换掉所有药品信息
         val hide = Store.hideName
 
@@ -161,7 +168,6 @@ object Notifier {
             .setStyle(Notification.BigTextStyle().bigText(big))
             .setCustomContentView(rv)
             .setCustomBigContentView(rv)
-            .setCustomHeadsUpContentView(rv)
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -176,12 +182,64 @@ object Notifier {
             .addAction(action(ctx, ActionReceiver.ACT_SNOOZE, dose.key, "推迟10分钟", 20))
             .addAction(action(ctx, ActionReceiver.ACT_SKIP, dose.key, "跳过", 30))
 
-        try {
-            nm.cancel(ID_DOSE)
-            nm.notify(ID_DOSE, b.build())
+        return try {
+            val n = b.build()
+            // 发送前先检查：MIUI 上「应用通知总开关」关掉时不抛异常，只是静默不显示
+            if (!canNotify(ctx)) {
+                lastError = "系统的「允许通知」开关是关闭的"
+                false
+            } else {
+                nm.cancel(ID_DOSE)
+                nm.notify(ID_DOSE, n)
+                lastSentAt = System.currentTimeMillis()
+                lastError = null
+                true
+            }
         } catch (e: Exception) {
-            // 通知权限被关闭时静默失败，App 内仍会显示待办
+            lastError = "${e.javaClass.simpleName}: ${e.message}"
+            false
         }
+    }
+
+    /** 给用户看的诊断文本：通知权限 + 渠道重要程度 + 最近一次发送结果 */
+    fun diagnose(ctx: Context): String {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val lines = mutableListOf<String>()
+        lines += "应用通知总开关：${if (nm != null && nm.areNotificationsEnabled()) "开启" else "关闭"}"
+        if (Build.VERSION.SDK_INT >= 33) {
+            lines += "通知权限：${if (canNotify(ctx)) "已授予" else "未授予"}"
+        }
+        if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ids = listOf(CH_ALARM, CH_SOUND, CH_VIB, CH_QUIET)
+            val cur = nm.getNotificationChannel(
+                when {
+                    Store.sound && Store.vibrate -> CH_ALARM
+                    Store.sound -> CH_SOUND
+                    Store.vibrate -> CH_VIB
+                    else -> CH_QUIET
+                }
+            )
+            val imp = when (cur?.importance) {
+                NotificationManager.IMPORTANCE_NONE -> "关闭"
+                NotificationManager.IMPORTANCE_MIN -> "最低"
+                NotificationManager.IMPORTANCE_LOW -> "低"
+                NotificationManager.IMPORTANCE_DEFAULT -> "中"
+                NotificationManager.IMPORTANCE_HIGH -> "高"
+                NotificationManager.IMPORTANCE_MAX -> "最高"
+                else -> "不存在（尚未创建）"
+            }
+            lines += "当前提醒渠道（${cur?.id ?: "未创建"}）：$imp"
+            lines += "渠道数：${nm.notificationChannels.count { it.id in ids }}"
+        }
+        lines += if (lastSentAt > 0L) {
+            val t = java.time.LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(lastSentAt), ZoneId.systemDefault()
+            ).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+            if (lastError == null) "最近一次发送：$t 成功" else "最近一次发送：$t 失败 · $lastError"
+        } else {
+            lastError?.let { "最近一次发送：失败 · $it" } ?: "尚未发送过提醒"
+        }
+        return lines.joinToString("\n")
     }
 
     fun cancel(ctx: Context) {
