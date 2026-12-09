@@ -108,6 +108,18 @@ object Store {
     /** 启动时自动向 GitHub 查询新版本（6 小时内只查一次） */
     var autoUpdate = true
 
+    /** 界面主题：system 跟随系统 / dark 星夜 / light 晨光 */
+    var theme = "system"
+
+    /** 按当前设置解析出是否用深色；system 时读系统 uiMode */
+    fun isDark(ctx: android.content.Context): Boolean = when (theme) {
+        "dark" -> true
+        "light" -> false
+        else -> (ctx.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
     private var loaded = false
 
     fun init(ctx: Context) {
@@ -137,6 +149,7 @@ object Store {
         root.put("catchupHours", catchupHours)
         root.put("hideName", hideName)
         root.put("autoUpdate", autoUpdate)
+        root.put("theme", theme)
         prefs.edit().putString("data", root.toString()).apply()
     }
 
@@ -234,6 +247,9 @@ object Store {
         catchupHours = st.optInt("catchupHours", catchupHours)
         hideName = st.optBoolean("hideName", hideName)
         autoUpdate = st.optBoolean("autoUpdate", autoUpdate)
+        theme = st.optString("theme", theme).let { v ->
+            if (v in listOf("system", "dark", "light")) v else "system"
+        }
     }
 
     /* ---------------- 备份 / 恢复 ---------------- */
@@ -251,7 +267,7 @@ object Store {
             put("nagMin", nagMin); put("escalate", escalate)
             put("sound", sound); put("vibrate", vibrate); put("quiet", quiet)
             put("quietStart", quietStart); put("quietEnd", quietEnd); put("catchupHours", catchupHours)
-            put("hideName", hideName); put("autoUpdate", autoUpdate)
+            put("hideName", hideName); put("autoUpdate", autoUpdate); put("theme", theme)
         })
         return root.toString(2)
     }

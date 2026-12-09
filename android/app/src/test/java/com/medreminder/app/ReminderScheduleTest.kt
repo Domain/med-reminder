@@ -193,4 +193,20 @@ class ReminderScheduleTest {
         Store.importBackup(backup)
         assertTrue("恢复备份后隐私模式应保持开启", Store.hideName)
     }
+
+    @Test
+    fun `界面主题能随备份写出并读回，且明暗解析正确`() {
+        dueDose()                  // importBackup 要求备份里至少有一条药品
+        Store.theme = "light"
+        val backup = Store.exportBackup()
+        assertTrue("备份里应带 theme=light", Regex("\"theme\"\\s*:\\s*\"light\"").containsMatchIn(backup))
+        assertFalse("light 应解析为非深色", Store.isDark(ctx))
+
+        Store.theme = "system"
+        Store.importBackup(backup)
+        assertEquals("恢复备份后主题应保持 light", "light", Store.theme)
+
+        Store.theme = "dark"
+        assertTrue("dark 应解析为深色", Store.isDark(ctx))
+    }
 }

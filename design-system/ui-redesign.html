@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>记得吃药 · 界面重设计 v2</title>
+<style>
+  :root{
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
+    --bg:#0B0F16; --bgSoft:#111823; --surface:#151E2B; --surface2:#1D2836;
+    --border:rgba(255,255,255,.085); --borderStrong:rgba(255,255,255,.16);
+    --text:#EDF3FA; --text2:#A9BACD; --muted:#7C8FA6;
+    --mint:#3DDC97; --mintInk:#05291D; --mintDim:rgba(61,220,151,.14);
+    --amber:#F5B841; --amberDim:rgba(245,184,65,.13);
+    --red:#FF6B7A; --redDim:rgba(255,107,122,.13);
+    --blue:#5AA9FF; --blueDim:rgba(90,169,255,.13);
+    --purple:#B98CFF;
+    --shadow:0 18px 50px rgba(0,0,0,.45);
+    --page:#070B11;
+  }
+  [data-theme="light"]{
+    --bg:#F3F6FA; --bgSoft:#FFFFFF; --surface:#FFFFFF; --surface2:#EEF3F8;
+    --border:rgba(18,40,62,.09); --borderStrong:rgba(18,40,62,.18);
+    --text:#13273A; --text2:#4C6377; --muted:#8296AA;
+    --mint:#12A873; --mintInk:#FFFFFF; --mintDim:rgba(18,168,115,.12);
+    --amber:#C9860A; --amberDim:rgba(201,134,10,.11);
+    --red:#DC4451; --redDim:rgba(220,68,81,.10);
+    --blue:#2E86DE; --blueDim:rgba(46,134,222,.11);
+    --purple:#8B5CF6;
+    --shadow:0 18px 50px rgba(23,48,72,.14);
+    --page:#E7EDF3;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font);background:var(--page);color:var(--text);padding:34px 26px 60px;-webkit-font-smoothing:antialiased;transition:background .3s}
+  .top{max-width:1400px;margin:0 auto 30px;display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:18px}
+  .brand h1{font-size:25px;font-weight:700;letter-spacing:-.5px}
+  .brand p{font-size:13.5px;color:var(--muted);margin-top:7px;line-height:1.6}
+  .brand .tag{display:inline-block;font-size:11px;font-weight:600;color:var(--mint);background:var(--mintDim);padding:4px 10px;border-radius:20px;margin-bottom:11px}
+  .switch{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px;gap:3px}
+  .switch button{font-family:var(--font);font-size:13px;font-weight:600;color:var(--muted);background:transparent;border:0;padding:9px 18px;border-radius:9px;cursor:pointer;transition:.2s}
+  .switch button.active{background:var(--surface2);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+  .gallery{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(270px,1fr));gap:22px}
+  @media(max-width:1180px){.gallery{grid-template-columns:repeat(2,minmax(280px,1fr))}}
+  @media(max-width:620px){.gallery{grid-template-columns:1fr}}
+
+  .frame{background:var(--surface);border:1px solid var(--border);border-radius:30px;padding:9px;box-shadow:var(--shadow)}
+  .cap{text-align:center;font-size:12.5px;color:var(--muted);margin-top:13px}
+  .cap b{color:var(--text2);font-weight:600}
+  .phone{border-radius:23px;overflow:hidden;background:var(--bg);height:610px;display:flex;flex-direction:column;position:relative;border:1px solid var(--border)}
+  .status{height:34px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;color:var(--text);flex:none}
+  .status .icons{display:flex;gap:5px;align-items:center}
+  .notch{position:absolute;top:7px;left:50%;transform:translateX(-50%);width:74px;height:17px;background:var(--bg);border-radius:0 0 12px 12px;z-index:5}
+  .screen{flex:1;overflow:hidden;padding:6px 16px 0}
+
+  .hd{padding:12px 0 15px}
+  .hd .date{font-size:11.5px;color:var(--muted);letter-spacing:.3px}
+  .hd h2{font-size:25px;font-weight:700;letter-spacing:-.6px;margin-top:5px;line-height:1.2}
+  .hd .sub{font-size:12.5px;color:var(--text2);margin-top:5px}
+  .hdrow{display:flex;justify-content:space-between;align-items:flex-start}
+  .avatar{width:38px;height:38px;border-radius:13px;background:var(--mintDim);color:var(--mint);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
+
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:18px}
+  .hero{padding:17px 16px;display:flex;gap:15px;align-items:center}
+  .ring{width:92px;height:92px;flex:none;position:relative}
+  .ring svg{transform:rotate(-90deg);display:block}
+  .ring .track{fill:none;stroke:var(--surface2);stroke-width:9}
+  .ring .prog{fill:none;stroke:var(--mint);stroke-width:9;stroke-linecap:round;stroke-dasharray:239;stroke-dashoffset:60;filter:drop-shadow(0 0 5px var(--mintDim))}
+  .ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .num b{font-size:23px;font-weight:700;letter-spacing:-1px;line-height:1}
+  .ring .num span{font-size:10px;color:var(--muted);margin-top:3px}
+  .heroInfo{flex:1;min-width:0}
+  .heroInfo .lab{font-size:11px;color:var(--muted);letter-spacing:.4px}
+  .heroInfo .big{font-size:17px;font-weight:700;margin-top:4px;letter-spacing:-.3px}
+  .heroInfo .big em{font-style:normal;color:var(--mint)}
+  .miniBar{height:6px;background:var(--surface2);border-radius:6px;margin-top:11px;overflow:hidden}
+  .miniBar i{display:block;height:100%;width:75%;background:var(--mint);border-radius:6px}
+  .heroInfo .foot{font-size:11px;color:var(--text2);margin-top:9px;display:flex;align-items:center;gap:6px}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--mint);flex:none}
+
+  .sec{display:flex;justify-content:space-between;align-items:baseline;margin:19px 2px 10px}
+  .sec h3{font-size:13.5px;font-weight:700;letter-spacing:.2px}
+  .sec span{font-size:11px;color:var(--muted)}
+
+  .todo{padding:14px 15px;background:var(--amberDim);border:1px solid rgba(245,184,65,.28);border-radius:17px}
+  .todoTop{display:flex;align-items:flex-start;gap:10px}
+  .todoTime{font-size:20px;font-weight:700;color:var(--amber);letter-spacing:-.5px;line-height:1}
+  .todoTag{font-size:10px;font-weight:600;color:var(--amber);background:rgba(245,184,65,.16);padding:3px 8px;border-radius:20px;margin-top:2px}
+  .todoBody{flex:1;min-width:0;margin-left:2px}
+  .todoName{font-size:14.5px;font-weight:700;display:flex;align-items:center;gap:7px}
+  .todoName i{width:7px;height:7px;border-radius:50%;background:var(--blue);display:block;flex:none}
+  .todoDesc{font-size:11.5px;color:var(--text2);margin-top:5px;line-height:1.5}
+  .todoActs{display:flex;gap:8px;margin-top:13px}
+  .btn{font-family:var(--font);font-size:12px;font-weight:600;border-radius:10px;padding:9px 0;text-align:center;cursor:pointer;border:1px solid transparent;transition:.15s}
+  .btnMain{flex:1;background:var(--mint);color:var(--mintInk)}
+  .btnGhost{flex:none;padding:9px 14px;background:transparent;color:var(--text2);border-color:var(--borderStrong)}
+
+  .tl{position:relative;padding-left:2px}
+  .tlRow{display:flex;gap:13px;align-items:flex-start;padding:9px 0}
+  .tlLeft{width:44px;flex:none;text-align:right}
+  .tlLeft .t{font-size:12.5px;font-weight:600;color:var(--text2)}
+  .tlLeft .p{font-size:9.5px;color:var(--muted);margin-top:3px}
+  .tlMid{width:16px;flex:none;display:flex;flex-direction:column;align-items:center;align-self:stretch}
+  .tlDot{width:11px;height:11px;border-radius:50%;flex:none;margin-top:2px;display:flex;align-items:center;justify-content:center}
+  .tlDot.done{background:var(--mint);color:var(--mintInk)}
+  .tlDot.wait{background:var(--amberDim);border:2px solid var(--amber)}
+  .tlLine{width:1.5px;flex:1;background:var(--border);margin-top:4px}
+  .tlBody{flex:1;min-width:0;padding-bottom:2px}
+  .tlBody .n{font-size:13px;font-weight:600}
+  .tlBody .n.dim{color:var(--text2)}
+  .tlBody .d{font-size:11px;color:var(--muted);margin-top:3px}
+  .pill{font-size:10px;font-weight:600;padding:2px 8px;border-radius:20px}
+  .pill.ok{color:var(--mint);background:var(--mintDim)}
+  .pill.wait{color:var(--amber);background:var(--amberDim)}
+
+  .nav{height:60px;flex:none;display:flex;border-top:1px solid var(--border);background:var(--bgSoft);padding:6px 6px 0}
+  .navItem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);position:relative}
+  .navItem.on{color:var(--mint)}
+  .navItem svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .navItem span{font-size:10px;font-weight:600}
+  .navItem .badge{position:absolute;top:-2px;right:calc(50% - 20px);min-width:15px;height:15px;border-radius:9px;background:var(--red);color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px}
+
+  .row{display:flex;gap:10px;margin-top:12px}
+  .stat{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:15px;padding:12px 13px}
+  .stat .v{font-size:21px;font-weight:700;letter-spacing:-.5px}
+  .stat .l{font-size:10.5px;color:var(--muted);margin-top:3px}
+
+  .med{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:13px 14px;margin-top:10px}
+  .medTop{display:flex;align-items:center;gap:10px}
+  .medBar{width:4px;height:34px;border-radius:4px;flex:none}
+  .medName{font-size:14px;font-weight:700;flex:1}
+  .medName small{font-size:10.5px;color:var(--muted);font-weight:400;margin-left:6px}
+  .medDesc{font-size:11.5px;color:var(--text2);margin:9px 0 0 14px}
+  .stockRow{margin:11px 0 0 14px;display:flex;align-items:center;gap:10px}
+  .stockBar{flex:1;height:5px;background:var(--surface2);border-radius:5px;overflow:hidden}
+  .stockBar i{display:block;height:100%;border-radius:5px}
+  .stockTxt{font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .chip{font-size:9.5px;font-weight:600;padding:3px 8px;border-radius:20px;white-space:nowrap}
+  .chip.warn{color:var(--amber);background:var(--amberDim)}
+  .chip.blue{color:var(--blue);background:var(--blueDim)}
+
+  .calCard{padding:13px 12px 9px}
+  .calHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}
+  .calNav{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700}
+  .calArrow{color:var(--muted);font-size:16px;width:20px;text-align:center}
+  .calTabs{display:flex;background:var(--surface2);border-radius:8px;padding:2px;gap:2px}
+  .calTabs button{font-family:var(--font);font-size:10.5px;font-weight:600;border:0;background:transparent;color:var(--muted);padding:4px 11px;border-radius:6px;cursor:pointer;transition:.15s}
+  .calTabs button.on{background:var(--mint);color:var(--mintInk)}
+  .weekHead{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:10px;color:var(--muted);padding:2px 0 6px}
+  .mGrid{display:grid;grid-template-columns:repeat(7,1fr);row-gap:1px}
+  .mCell{height:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+  .mCell .n{width:25px;height:25px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:11.5px;font-weight:600;color:var(--text2)}
+  .mCell.sel .n{background:var(--surface2);color:var(--text);border:1px solid var(--borderStrong)}
+  .mCell.today .n{color:var(--mint)}
+  .mDot{width:4px;height:4px;border-radius:50%}
+  .mDot.ok{background:var(--mint)} .mDot.bad{background:var(--red)} .mDot.mid{background:var(--amber)}
+  .weekbar{display:flex;justify-content:space-between;gap:5px;margin-top:2px}
+  .day{flex:1;text-align:center;padding:11px 0 10px;border-radius:13px;background:var(--surface);border:1px solid var(--border)}
+  .day .w{font-size:10px;color:var(--muted)}
+  .day .d{font-size:14px;font-weight:700;margin-top:5px}
+  .day .m{width:5px;height:5px;border-radius:50%;background:var(--mint);margin:6px auto 0}
+  .day.sel{background:var(--mint);border-color:var(--mint)}
+  .day.sel .w,.day.sel .d{color:var(--mintInk)}
+  .day.sel .m{background:var(--mintInk)}
+
+  .rate{background:var(--surface);border:1px solid var(--border);border-radius:17px;padding:15px 16px;display:flex;align-items:center;gap:15px;margin-top:12px}
+  .rate .big{font-size:30px;font-weight:700;color:var(--mint);letter-spacing:-1px;line-height:1}
+  .rate .big span{font-size:15px}
+  .rate .info{font-size:12px;color:var(--text2);line-height:1.6}
+  .rate .info b{color:var(--text);font-weight:600}
+
+  .logRow{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--border)}
+  .logRow:last-child{border-bottom:0}
+  .logIc{width:32px;height:32px;border-radius:10px;background:var(--mintDim);display:flex;align-items:center;justify-content:center;flex:none}
+  .logIc svg{width:16px;height:16px;stroke:var(--mint);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+  .logMain{flex:1;min-width:0}
+  .logMain .n{font-size:12.5px;font-weight:600}
+  .logMain .t{font-size:10.5px;color:var(--muted);margin-top:3px}
+  .logChk{color:var(--mint);font-size:11px;font-weight:600}
+
+  .profile{display:flex;align-items:center;gap:13px;padding:6px 2px 4px}
+  .profile .av{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,var(--mint),var(--blue));display:flex;align-items:center;justify-content:center;color:#fff;font-size:19px;font-weight:700;flex:none}
+  .profile .nm{font-size:16px;font-weight:700}
+  .profile .sb{font-size:11.5px;color:var(--muted);margin-top:4px}
+  .setgroup{background:var(--surface);border:1px solid var(--border);border-radius:16px;margin-top:14px;overflow:hidden}
+  .setRow{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid var(--border)}
+  .setRow:last-child{border-bottom:0}
+  .setIc{width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+  .setIc svg{width:15px;height:15px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .setIc.m{background:var(--mintDim)} .setIc.m svg{stroke:var(--mint)}
+  .setIc.b{background:var(--blueDim)} .setIc.b svg{stroke:var(--blue)}
+  .setIc.a{background:var(--amberDim)} .setIc.a svg{stroke:var(--amber)}
+  .setIc.r{background:var(--redDim)} .setIc.r svg{stroke:var(--red)}
+  .setTx{flex:1;font-size:12.5px;font-weight:600}
+  .setTx small{display:block;font-size:10px;color:var(--muted);font-weight:400;margin-top:3px}
+  .tog{width:34px;height:20px;border-radius:20px;background:var(--mint);position:relative;flex:none}
+  .tog:after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:3px;right:3px}
+  .tog.off{background:var(--surface2);border:1px solid var(--borderStrong)}
+  .tog.off:after{right:auto;left:3px;background:var(--muted)}
+  .arrow{color:var(--muted);font-size:15px}
+  .ver{text-align:center;font-size:10.5px;color:var(--muted);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand">
+    <span class="tag">界面重设计 · 已落地 v2.3</span>
+    <h1>记得吃药 — 更专业、更从容的用药体验</h1>
+    <p>重建信息层级：更大的标题、克制的留白、清晰的视觉焦点。四个核心页面，深浅双主题一键对比。本稿已同步到 Android App。</p>
+  </div>
+  <div class="switch">
+    <button class="active" onclick="setTheme('dark',this)">深色 · 星夜</button>
+    <button onclick="setTheme('light',this)">浅色 · 晨光</button>
+  </div>
+</div>
+
+<div class="gallery">
+
+  <!-- ============ 今天 ============ -->
+  <div>
+    <div class="frame"><div class="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span class="icons">● ▮ ▰</span></div>
+      <div class="screen">
+        <div class="hd">
+          <div class="hdrow">
+            <div>
+              <div class="date">12月10日 · 星期四</div>
+              <h2>下午好</h2>
+              <div class="sub">今天也要好好照顾自己</div>
+            </div>
+            <div class="avatar">D</div>
+          </div>
+        </div>
+
+        <div class="card hero">
+          <div class="ring">
+            <svg width="92" height="92" viewBox="0 0 92 92">
+              <circle class="track" cx="46" cy="46" r="38"></circle>
+              <circle class="prog" cx="46" cy="46" r="38"></circle>
+            </svg>
+            <div class="num"><b>75%</b><span>今日进度</span></div>
+          </div>
+          <div class="heroInfo">
+            <div class="lab">今日用药</div>
+            <div class="big">已完成 <em>3 / 4</em> 剂</div>
+            <div class="miniBar"><i></i></div>
+            <div class="foot"><span class="dot"></span>下次提醒 20:00 · 维生素D</div>
+          </div>
+        </div>
+
+        <div class="sec"><h3>待你确认</h3><span>1 剂已超时</span></div>
+        <div class="todo">
+          <div class="todoTop">
+            <div>
+              <div class="todoTime">12:30</div>
+              <div class="todoTag">超时 18 分钟</div>
+            </div>
+            <div class="todoBody">
+              <div class="todoName"><i></i>盐酸二甲双胍</div>
+              <div class="todoDesc">1 片 · 随餐服用 · 控制血糖</div>
+            </div>
+          </div>
+          <div class="todoActs">
+            <div class="btn btnMain">已吃了</div>
+            <div class="btn btnGhost">推迟</div>
+            <div class="btn btnGhost">跳过</div>
+          </div>
+        </div>
+
+        <div class="sec"><h3>今日计划</h3><span>共 4 剂</span></div>
+        <div class="tl">
+          <div class="tlRow">
+            <div class="tlLeft"><div class="t">08:00</div><div class="p">已服</div></div>
+            <div class="tlMid"><div class="tlDot done">✓</div><div class="tlLine"></div></div>
+            <div class="tlBody"><div class="n dim">维生素D3</div><div class="d">1 粒 · 饭后</div></div>
+          </div>
+          <div class="tlRow">
+            <div class="tlLeft"><div class="t">08:00</div><div class="p">已服</div></div>
+            <div class="tlMid"><div class="tlDot done">✓</div><div class="tlLine"></div></div>
+            <div class="tlBody"><div class="n dim">氨氯地平</div><div class="d">1 片 · 空腹</div></div>
+          </div>
+          <div class="tlRow">
+            <div class="tlLeft"><div class="t">12:30</div><div class="p" style="color:var(--amber)">待确认</div></div>
+            <div class="tlMid"><div class="tlDot wait"></div><div class="tlLine"></div></div>
+            <div class="tlBody"><div class="n">二甲双胍 <span class="pill wait">超时</span></div><div class="d">1 片 · 随餐</div></div>
+          </div>
+          <div class="tlRow">
+            <div class="tlLeft"><div class="t">20:00</div><div class="p">待服</div></div>
+            <div class="tlMid"><div class="tlDot" style="background:var(--surface2);border:2px solid var(--borderStrong)"></div></div>
+            <div class="tlBody"><div class="n">维生素D3</div><div class="d">1 粒 · 睡前</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="navItem on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"/></svg><span>今天</span><i class="badge">1</i></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8M7 10.5h.01M17 13.5h.01"/></svg><span>药品</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>记录</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2"/></svg><span>购药</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>我的</span></div>
+      </div>
+    </div></div>
+    <div class="cap"><b>今天</b> · 进度卡 + 待办高亮 + 时间轴</div>
+  </div>
+
+  <!-- ============ 药品 ============ -->
+  <div>
+    <div class="frame"><div class="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span class="icons">● ▮ ▰</span></div>
+      <div class="screen">
+        <div class="hd">
+          <div class="hdrow">
+            <div>
+              <div class="date">用药清单</div>
+              <h2>我的药箱</h2>
+              <div class="sub">4 种药品正在服用</div>
+            </div>
+            <div class="avatar" style="font-size:22px">+</div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="stat"><div class="v" style="color:var(--mint)">4</div><div class="l">在服药品</div></div>
+          <div class="stat"><div class="v" style="color:var(--amber)">1</div><div class="l">需要补货</div></div>
+          <div class="stat"><div class="v" style="color:var(--blue)">1</div><div class="l">近效期</div></div>
+        </div>
+
+        <div class="med">
+          <div class="medTop"><div class="medBar" style="background:var(--blue)"></div><div class="medName">二甲双胍 <small>0.5g</small></div><span class="chip warn">需补货</span></div>
+          <div class="medDesc">每日 2 次 · 每次 1 片 · 随餐</div>
+          <div class="stockRow"><div class="stockBar"><i style="width:18%;background:var(--amber)"></i></div><div class="stockTxt">剩 6 片 · 约 3 天</div></div>
+        </div>
+
+        <div class="med">
+          <div class="medTop"><div class="medBar" style="background:var(--mint)"></div><div class="medName">氨氯地平 <small>5mg</small></div><span class="chip blue">充足</span></div>
+          <div class="medDesc">每日 1 次 · 每次 1 片 · 空腹</div>
+          <div class="stockRow"><div class="stockBar"><i style="width:72%;background:var(--mint)"></i></div><div class="stockTxt">剩 24 片 · 约 24 天</div></div>
+        </div>
+
+        <div class="med">
+          <div class="medTop"><div class="medBar" style="background:var(--purple)"></div><div class="medName">维生素 D3 <small>400IU</small></div><span class="chip blue">充足</span></div>
+          <div class="medDesc">每日 2 次 · 每次 1 粒 · 饭后</div>
+          <div class="stockRow"><div class="stockBar"><i style="width:55%;background:var(--mint)"></i></div><div class="stockTxt">剩 33 粒 · 约 16 天</div></div>
+        </div>
+
+        <div class="med">
+          <div class="medTop"><div class="medBar" style="background:var(--amber)"></div><div class="medName">阿托伐他汀 <small>20mg</small></div><span class="chip warn">12天到期</span></div>
+          <div class="medDesc">每日 1 次 · 每次 1 片 · 睡前</div>
+          <div class="stockRow"><div class="stockBar"><i style="width:40%;background:var(--mint)"></i></div><div class="stockTxt">剩 12 片 · 约 12 天</div></div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"/></svg><span>今天</span></div>
+        <div class="navItem on"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8M7 10.5h.01M17 13.5h.01"/></svg><span>药品</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>记录</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2"/></svg><span>购药</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>我的</span></div>
+      </div>
+    </div></div>
+    <div class="cap"><b>药品</b> · 一眼看清库存与效期</div>
+  </div>
+
+  <!-- ============ 记录 ============ -->
+  <div>
+    <div class="frame"><div class="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span class="icons">● ▮ ▰</span></div>
+      <div class="screen">
+        <div class="hd">
+          <div class="date">坚持看得见</div>
+          <h2>服药记录</h2>
+          <div class="sub">每一次按时服药，都值得记录</div>
+        </div>
+
+        <div class="card calCard">
+          <div class="calHead">
+            <div class="calNav"><span class="calArrow">‹</span><span>2026年12月</span><span class="calArrow">›</span></div>
+            <div class="calTabs">
+              <button class="on" onclick="calView('m',this)">月历</button>
+              <button onclick="calView('w',this)">周历</button>
+            </div>
+          </div>
+          <div id="calM">
+            <div class="weekHead"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div class="mGrid">
+              <div></div><div></div>
+              <div class="mCell"><span class="n">1</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">2</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">3</span><i class="mDot mid"></i></div>
+              <div class="mCell"><span class="n">4</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">5</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">6</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">7</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">8</span><i class="mDot bad"></i></div>
+              <div class="mCell"><span class="n">9</span><i class="mDot ok"></i></div>
+              <div class="mCell sel today"><span class="n">10</span><i class="mDot mid"></i></div>
+              <div class="mCell"><span class="n">11</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">12</span><i class="mDot ok"></i></div>
+              <div class="mCell"><span class="n">13</span></div>
+              <div class="mCell"><span class="n">14</span></div>
+              <div class="mCell"><span class="n">15</span></div>
+              <div class="mCell"><span class="n">16</span></div>
+              <div class="mCell"><span class="n">17</span></div>
+              <div class="mCell"><span class="n">18</span></div>
+              <div class="mCell"><span class="n">19</span></div>
+              <div class="mCell"><span class="n">20</span></div>
+              <div class="mCell"><span class="n">21</span></div>
+              <div class="mCell"><span class="n">22</span></div>
+              <div class="mCell"><span class="n">23</span></div>
+              <div class="mCell"><span class="n">24</span></div>
+              <div class="mCell"><span class="n">25</span></div>
+              <div class="mCell"><span class="n">26</span></div>
+              <div class="mCell"><span class="n">27</span></div>
+              <div class="mCell"><span class="n">28</span></div>
+              <div class="mCell"><span class="n">29</span></div>
+              <div class="mCell"><span class="n">30</span></div>
+              <div class="mCell"><span class="n">31</span></div>
+            </div>
+          </div>
+          <div id="calW" style="display:none">
+            <div class="weekbar" style="margin-top:6px">
+              <div class="day"><div class="w">五</div><div class="d">4</div><div class="m"></div></div>
+              <div class="day"><div class="w">六</div><div class="d">5</div><div class="m"></div></div>
+              <div class="day"><div class="w">日</div><div class="d">6</div><div class="m"></div></div>
+              <div class="day"><div class="w">一</div><div class="d">7</div><div class="m"></div></div>
+              <div class="day"><div class="w">二</div><div class="d">8</div><div class="m" style="background:var(--red)"></div></div>
+              <div class="day"><div class="w">三</div><div class="d">9</div><div class="m"></div></div>
+              <div class="day sel"><div class="w">四</div><div class="d">10</div><div class="m"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rate">
+          <div class="big">94<span>%</span></div>
+          <div class="info">近 7 天依从率<br><b>连续达标 12 天</b> · 保持得很好</div>
+        </div>
+
+        <div class="sec"><h3>12月10日</h3><span>已服 3 剂</span></div>
+        <div class="card" style="padding:2px 14px">
+          <div class="logRow"><div class="logIc"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><div class="logMain"><div class="n">维生素 D3</div><div class="t">08:02 · 1 粒 · 饭后</div></div><div class="logChk">已服</div></div>
+          <div class="logRow"><div class="logIc"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><div class="logMain"><div class="n">氨氯地平</div><div class="t">07:58 · 1 片 · 空腹</div></div><div class="logChk">已服</div></div>
+          <div class="logRow"><div class="logIc"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><div class="logMain"><div class="n">瑞舒伐他汀</div><div class="t">06:45 · 1 片 · 睡前</div></div><div class="logChk">已服</div></div>
+        </div>
+
+        <div class="sec"><h3>12月9日</h3><span>已服 4 剂</span></div>
+        <div class="card" style="padding:2px 14px">
+          <div class="logRow"><div class="logIc"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><div class="logMain"><div class="n">二甲双胍</div><div class="t">20:05 · 1 片 · 随餐</div></div><div class="logChk">已服</div></div>
+          <div class="logRow"><div class="logIc"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><div class="logMain"><div class="n">维生素 D3</div><div class="t">08:10 · 1 粒 · 饭后</div></div><div class="logChk">已服</div></div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"/></svg><span>今天</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8M7 10.5h.01M17 13.5h.01"/></svg><span>药品</span></div>
+        <div class="navItem on"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>记录</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2"/></svg><span>购药</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>我的</span></div>
+      </div>
+    </div></div>
+    <div class="cap"><b>记录</b> · 周历 + 依从率 + 服药流水</div>
+  </div>
+
+  <!-- ============ 我的 ============ -->
+  <div>
+    <div class="frame"><div class="phone">
+      <div class="notch"></div>
+      <div class="status"><span>9:41</span><span class="icons">● ▮ ▰</span></div>
+      <div class="screen">
+        <div class="hd"><div class="date">偏好与设置</div><h2>我的</h2></div>
+        <div class="profile">
+          <div class="av">D</div>
+          <div><div class="nm">Domain</div><div class="sb">已坚持记录 46 天</div></div>
+        </div>
+
+        <div class="setgroup">
+          <div class="setRow"><div class="setIc m"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></div><div class="setTx">提醒音量<small>当前：声音 + 震动</small></div><span class="arrow">›</span></div>
+          <div class="setRow"><div class="setIc b"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="setTx">推迟间隔<small>默认 10 分钟</small></div><span class="arrow">›</span></div>
+          <div class="setRow"><div class="setIc a"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg></div><div class="setTx">夜间免打扰<small>23:00 — 07:00</small></div><div class="tog"></div></div>
+        </div>
+
+        <div class="setgroup">
+          <div class="setRow"><div class="setIc r"><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></div><div class="setTx">隐私模式<small>提醒不显示药名与备注</small></div><div class="tog off"></div></div>
+          <div class="setRow"><div class="setIc b"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><div class="setTx">自动检查更新<small>启动时静默查询 GitHub</small></div><div class="tog"></div></div>
+        </div>
+
+        <div class="setgroup">
+          <div class="setRow"><div class="setIc m"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></div><div class="setTx">数据备份与恢复<small>导出 / 导入本地数据</small></div><span class="arrow">›</span></div>
+          <div class="setRow"><div class="setIc a"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></div><div class="setTx">关于与许可证<small>版本 2.2 · MIT License</small></div><span class="arrow">›</span></div>
+        </div>
+        <div class="ver">记得吃药 · 用心守护每一次服药</div>
+      </div>
+      <div class="nav">
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M9 15l2 2 4-4"/></svg><span>今天</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8M7 10.5h.01M17 13.5h.01"/></svg><span>药品</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span>记录</span></div>
+        <div class="navItem"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2"/></svg><span>购药</span></div>
+        <div class="navItem on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>我的</span></div>
+      </div>
+    </div></div>
+    <div class="cap"><b>我的</b> · 分组清晰 + 开关状态一目了然</div>
+  </div>
+
+</div>
+
+<script>
+  function setTheme(t,btn){
+    document.documentElement.setAttribute('data-theme',t);
+    document.querySelectorAll('.switch button').forEach(function(b){b.classList.remove('active')});
+    btn.classList.add('active');
+  }
+  function calView(v,btn){
+    document.getElementById('calM').style.display = v==='m' ? 'block':'none';
+    document.getElementById('calW').style.display = v==='w' ? 'block':'none';
+    btn.parentNode.querySelectorAll('button').forEach(function(b){b.classList.remove('on')});
+    btn.classList.add('on');
+  }
+</script>
+</body>
+</html>

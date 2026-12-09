@@ -14,24 +14,93 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
 
+/**
+ * 全局配色 token。由 C.applyTheme() 按当前主题重写，界面里所有 C.xxx 自动跟随。
+ * 通知栏自定义布局走的是固定 drawable，不读这里，所以提醒卡片在两种主题下都保持深色高对比。
+ */
 object C {
-    val bg = 0xFF080B10.toInt()
-    val bgSoft = 0xFF0D1218.toInt()
-    val surface = 0xFF131A23.toInt()
-    val surface2 = 0xFF1A232E.toInt()
-    val line = 0x14FFFFFF
-    val lineStrong = 0x24FFFFFF
-    val text = 0xFFE9F0F8.toInt()
-    val text2 = 0xFFA9B8C9.toInt()
-    val muted = 0xFF77879A.toInt()
-    val mint = 0xFF3DDC97.toInt()
-    val blue = 0xFF5AA9FF.toInt()
-    val amber = 0xFFFFB020.toInt()
-    val red = 0xFFFF6B6B.toInt()
-    val purple = 0xFFB98CFF.toInt()
-    val onMint = 0xFF04231A.toInt()
+    var dark = true
 
-    val palette = intArrayOf(0xFF4C9AFF.toInt(), 0xFF3DDC97.toInt(), 0xFFB98CFF.toInt(), 0xFFFFB020.toInt(), 0xFFFF6B8A.toInt(), 0xFF4DD0E1.toInt())
+    var bg = 0
+    var bgSoft = 0
+    var surface = 0
+    var surface2 = 0
+    var line = 0
+    var lineStrong = 0
+    var text = 0
+    var text2 = 0
+    var muted = 0
+    var mint = 0
+    var mintInk = 0
+    var mintDim = 0
+    var blue = 0
+    var blueDim = 0
+    var amber = 0
+    var amberDim = 0
+    var red = 0
+    var redDim = 0
+    var purple = 0
+    var onMint = 0
+
+    var palette = intArrayOf()
+
+    init { applyTheme(true) }
+
+    /** dark=true 星夜（深色）；false 晨光（浅色） */
+    fun applyTheme(darkMode: Boolean) {
+        dark = darkMode
+        if (darkMode) {
+            bg = 0xFF0B0F16.toInt()
+            bgSoft = 0xFF111823.toInt()
+            surface = 0xFF151E2B.toInt()
+            surface2 = 0xFF1D2836.toInt()
+            line = 0x16FFFFFF
+            lineStrong = 0x2CFFFFFF
+            text = 0xFFEDF3FA.toInt()
+            text2 = 0xFFA9BACD.toInt()
+            muted = 0xFF7C8FA6.toInt()
+            mint = 0xFF3DDC97.toInt()
+            mintInk = 0xFF05291D.toInt()
+            mintDim = 0x243DDC97.toInt()
+            blue = 0xFF5AA9FF.toInt()
+            blueDim = 0x215AA9FF.toInt()
+            amber = 0xFFF5B841.toInt()
+            amberDim = 0x21F5B841.toInt()
+            red = 0xFFFF6B7A.toInt()
+            redDim = 0x21FF6B7A.toInt()
+            purple = 0xFFB98CFF.toInt()
+            onMint = 0xFF05291D.toInt()
+            palette = intArrayOf(
+                0xFF4C9AFF.toInt(), 0xFF3DDC97.toInt(), 0xFFB98CFF.toInt(),
+                0xFFFFB020.toInt(), 0xFFFF6B8A.toInt(), 0xFF4DD0E1.toInt()
+            )
+        } else {
+            bg = 0xFFF3F6FA.toInt()
+            bgSoft = 0xFFFFFFFF.toInt()
+            surface = 0xFFFFFFFF.toInt()
+            surface2 = 0xFFEEF3F8.toInt()
+            line = 0x1712323E
+            lineStrong = 0x2E12323E
+            text = 0xFF13273A.toInt()
+            text2 = 0xFF4C6377.toInt()
+            muted = 0xFF7E92A6.toInt()
+            mint = 0xFF12A873.toInt()
+            mintInk = 0xFFFFFFFF.toInt()
+            mintDim = 0x1F12A873.toInt()
+            blue = 0xFF2E86DE.toInt()
+            blueDim = 0x1C2E86DE.toInt()
+            amber = 0xFFC9860A.toInt()
+            amberDim = 0x1CC9860A.toInt()
+            red = 0xFFDC4451.toInt()
+            redDim = 0x1ADC4451.toInt()
+            purple = 0xFF8B5CF6.toInt()
+            onMint = 0xFFFFFFFF.toInt()
+            palette = intArrayOf(
+                0xFF2E86DE.toInt(), 0xFF12A873.toInt(), 0xFF8B5CF6.toInt(),
+                0xFFC9860A.toInt(), 0xFFDC5B70.toInt(), 0xFF1597A6.toInt()
+            )
+        }
+    }
 }
 
 fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density).toInt()
@@ -128,15 +197,12 @@ class RingView(ctx: Context) : View(ctx) {
     private val density = resources.displayMetrics.density
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 8 * density
-        color = 0x22FFFFFF
+        strokeWidth = 9 * density
     }
     private val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 8 * density
+        strokeWidth = 9 * density
         strokeCap = Paint.Cap.ROUND
-        color = C.mint
-        setShadowLayer(8f * density, 0f, 0f, 0x663DDC97)
     }
     private val rect = RectF()
 
@@ -150,6 +216,11 @@ class RingView(ctx: Context) : View(ctx) {
         val pad = 10 * density
         rect.set(pad, pad, w - pad, w - pad)
         val radius = min(rect.width(), rect.height()) / 2f
+        bgPaint.color = C.line
+        fgPaint.color = C.mint
+        // 发光只在深色主题开启：浅色底上薄荷绿描边本身够清晰，无需 shadow
+        if (C.dark) fgPaint.setShadowLayer(7f * density, 0f, 0f, C.mintDim)
+        else fgPaint.clearShadowLayer()
         canvas.drawCircle(w / 2f, w / 2f, radius, bgPaint)
         val sweep = 360f * progress.coerceIn(0f, 1f)
         if (sweep > 0f) canvas.drawArc(rect, -90f, sweep, false, fgPaint)

@@ -6,6 +6,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -59,10 +60,16 @@ class MedEditActivity : Activity() {
     private lateinit var foodRow: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         Store.init(this)
+        C.applyTheme(Store.isDark(this))
+        setTheme(if (C.dark) R.style.AppTheme else R.style.AppThemeLight)
+        super.onCreate(savedInstanceState)
         window.statusBarColor = C.bg
         window.navigationBarColor = C.bg
+        if (Build.VERSION.SDK_INT >= 23) {
+            window.decorView.systemUiVisibility =
+                if (C.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
 
         val id = intent.getStringExtra("id")
         Store.getMed(id)?.let {

@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
     private var tab = "today"
     private var month: YearMonth = YearMonth.now()
     private var selDay: LocalDate = LocalDate.now()
+    private var calMode = "month"   // month 月历 / week 周历
 
     private val ticker = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -64,11 +66,17 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         Store.init(this)
+        C.applyTheme(Store.isDark(this))
+        setTheme(if (C.dark) R.style.AppTheme else R.style.AppThemeLight)
+        super.onCreate(savedInstanceState)
         Notifier.ensureChannels(this)
         window.statusBarColor = C.bg
         window.navigationBarColor = C.bg
+        if (Build.VERSION.SDK_INT >= 23) {
+            window.decorView.systemUiVisibility =
+                if (C.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
         buildRoot()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -155,17 +163,21 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 isClickable = true
             }
+            // 选中态顶部指示条
+            item.addView(View(this).apply {
+                background = if (on) roundBg(C.mint, 999) else roundBg(Color.TRANSPARENT, 999)
+            }, lp(dp(20), dp(3), 0f, 0, 0, 0, 4))
             val img = ImageView(this).apply {
                 setImageResource(icon)
                 setColorFilter(if (on) C.mint else C.muted)
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                layoutParams = LinearLayout.LayoutParams(dp(21), dp(21))
             }
             item.addView(img)
             val labelRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            labelRow.addView(tv(label, 10.5f, if (on) C.mint else C.muted))
+            labelRow.addView(tv(label, 10.5f, if (on) C.mint else C.muted, on))
             if (id == "today" && pending > 0) {
                 labelRow.addView(tv("$pending", 9f, Color.WHITE, true).apply {
                     setPadding(dp(4), 0, dp(4), 0)
@@ -191,17 +203,19 @@ class MainActivity : Activity() {
         val s7 = Store.stats7(now)
 
         header(
-            "${today.monthValue}月${today.dayOfMonth}日 周${Store.WEEK[today.dayOfWeek.value % 7]}",
-            greeting(), "补记"
-        ) { quickLogDialog(null) }
+            "${today.monthValue}月${today.dayOfMonth}日 · 周${Store.WEEK[today.dayOfWeek.value % 7]}",
+            greeting(), "今天也要好好照顾自己",
+            avatar = "D"
+        )
 
-        val hero = card(20).apply { setPadding(dp(16), dp(18), dp(16), dp(18)) }
+        /* 进度主卡：圆环 + 已完成 + 进度条 + 下次提醒 */
+        val hero = card(18).apply { setPadding(dp(16), dp(17), dp(16), dp(17)) }
         val hr = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val pct = if (st.total > 0) st.taken * 100 / st.total else 0
-        val ringSize = 96
+        val ringSize = 92
         val ringBox = FrameLayout(this)
         ringBox.addView(
             RingView(this).apply { progress = pct / 100f },
@@ -212,50 +226,57 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         center.addView(
-            tv("$pct%", 20f, C.text, true).apply {
+            tv("$pct%", 23f, C.text, true).apply {
                 gravity = Gravity.CENTER
                 isSingleLine = true
-                // 圆环内径有限：字号在 13~20sp 之间自适应，避免 100% 这类三位数压到环上
                 setAutoSizeTextTypeUniformWithConfiguration(
-                    13, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+                    13, 23, 1, android.util.TypedValue.COMPLEX_UNIT_SP
                 )
                 layoutParams = LinearLayout.LayoutParams(dp(64), WRAP)
             }
         )
-        center.addView(tv("今日", 10.5f, C.muted), lp(WRAP, WRAP, 0f, 0, 1, 0, 0))
+        center.addView(tv("今日进度", 10f, C.muted), lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
         ringBox.addView(center, FrameLayout.LayoutParams(dp(ringSize), dp(ringSize)))
         hr.addView(ringBox)
 
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        info.addView(tv("今天已服 ${st.taken} / ${st.total} 剂", 15f, C.text2))
-        val nextRow = LinearLayout(this).apply {
+        info.addView(tv("今日用药", 11f, C.muted).apply { letterSpacing = 0.4f })
+        val done = tv("", 17f, C.text, true)
+        done.text = buildSpannable("已完成 ", "${st.taken} / ${st.total}", C.mint)
+        info.addView(done, lp(WRAP, WRAP, 0f, 0, 4, 0, 0))
+        val bar = FrameLayout(this).apply {
+            background = roundBg(C.surface2, 999)
+            layoutParams = lp(MATCH, dp(6), 0f, 0, 11, 0, 0)
+        }
+        bar.addView(View(this).apply { background = roundBg(C.mint, 999) }, FrameLayout.LayoutParams(MATCH, dp(6)))
+        bar.post {
+            val w = (bar.width * (pct / 100f)).toInt()
+            if (bar.childCount > 0) {
+                val f = bar.getChildAt(0).layoutParams
+                f.width = w
+                bar.getChildAt(0).layoutParams = f
+            }
+        }
+        info.addView(bar)
+        val foot = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(7), 0, 0)
+            setPadding(0, dp(9), 0, 0)
         }
-        if (next != null) {
-            nextRow.addView(View(this).apply { background = roundBg(next.med.color, 999) }, lp(dp(7), dp(7)))
-            nextRow.addView(
-                tv(
-                    (if (Store.statusOf(next) == "pending") "待服 " else "下次 ") +
-                            "${next.time.format(Store.TF)} · ${next.med.name}", 13f, C.text
-                ).apply { maxLines = 1 }, lp(0, WRAP, 1f, 6, 0, 0, 0)
-            )
-        } else {
-            nextRow.addView(tv(if (st.total > 0) "今天的用药计划已全部处理" else "还没有添加药品", 13f, C.muted))
-        }
-        info.addView(nextRow)
-        info.addView(
-            tv("近 7 天依从率 ${s7.rate}% · 连续达标 ${s7.streak} 天", 11.5f, C.muted),
-            lp(WRAP, WRAP, 0f, 0, 6, 0, 0)
-        )
-        hr.addView(info, lp(0, WRAP, 1f, 16, 0, 0, 0))
+        foot.addView(View(this).apply { background = roundBg(C.mint, 999) }, lp(dp(6), dp(6)))
+        val nextTxt = if (next != null) {
+            (if (Store.statusOf(next) == "pending") "待服 " else "下次 ") +
+                    "${next.time.format(Store.TF)} · ${next.med.name}"
+        } else if (st.total > 0) "今天的用药计划已全部处理" else "还没有添加药品"
+        foot.addView(tv(nextTxt, 11f, C.text2).apply { maxLines = 1 }, lp(0, WRAP, 1f, 0, 6, 0, 0))
+        info.addView(foot)
+        hr.addView(info, lp(0, WRAP, 1f, 15, 0, 0, 0))
         hero.addView(hr)
-        content.addView(hero, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
+        content.addView(hero, lp(MATCH, WRAP, 0f, 0, 0, 0, 0))
 
-        /* 上次服药 —— 直接回答"我到底吃了没" */
+        /* 上次服药 */
         val last = Store.lastTakenToday(now)
-        val lastCard = card(12).apply { setPadding(dp(14), dp(10), dp(14), dp(10)) }
+        val lastCard = card(14).apply { setPadding(dp(14), dp(11), dp(14), dp(11)) }
         val lr = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -275,20 +296,21 @@ class MainActivity : Activity() {
             setOnClickListener { quickLogDialog(null) }
         })
         lastCard.addView(lr)
-        content.addView(lastCard, lp(MATCH, WRAP, 0f, 0, 0, 0, 4))
+        content.addView(lastCard, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
 
+        /* 待确认高亮卡 */
         if (pending.isNotEmpty()) {
-            sectionTitle("待你确认", "${pending.size} 剂")
+            secTitle("待你确认", "${pending.size} 剂已超时")
             pending.forEach { content.addView(pendingCard(it)) }
         }
 
         if (st.missed > 0) {
-            val n = card(12, shade(C.amber, 22), shade(C.amber, 60)).apply {
+            val n = card(14, C.amberDim, shade(C.amber, 80)).apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             n.addView(tv("${st.missed} 次未记录", 13f, C.amber, true))
             n.addView(tv("可能已漏服，可在下方计划里补记", 12f, C.text2), lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
-            content.addView(n, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+            content.addView(n, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
         }
 
         val shop = Store.purchaseList()
@@ -300,7 +322,7 @@ class MainActivity : Activity() {
                 info.out -> "已经吃完了"
                 else -> "只剩 ${Store.fmtStock(m.stock)}${m.doseUnit}，约 ${daysText(info)}的量"
             }
-            val n = card(12, shade(C.blue, 22), shade(C.blue, 60)).apply {
+            val n = card(14, C.blueDim, shade(C.blue, 70)).apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             val r = LinearLayout(this).apply {
@@ -311,16 +333,16 @@ class MainActivity : Activity() {
             col.addView(tv("该买药了", 13f, C.blue, true))
             col.addView(tv("${m.name} · $reason", 12f, C.text2).apply { maxLines = 2 }, lp(WRAP, WRAP, 0f, 0, 3, 0, 0))
             r.addView(col, lp(0, WRAP, 1f))
-            r.addView(actionBtn(if (shop.size > 1) "去补货 ${shop.size}" else "去补货", C.blue, shade(C.blue, 40)).apply {
+            r.addView(actionBtn(if (shop.size > 1) "去补货 ${shop.size}" else "去补货", C.blue, C.blueDim).apply {
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
                 setOnClickListener { tab = "shop"; render(); scroller.scrollTo(0, 0) }
             }, lp(WRAP, WRAP, 0f, 10, 0, 0, 0))
             n.addView(r)
-            content.addView(n, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+            content.addView(n, lp(MATCH, WRAP, 0f, 0, 0, 0, 0))
         }
 
-        sectionTitle("今日用药计划", "${doses.size} 剂")
+        secTitle("今日计划", "${doses.size} 剂")
         if (doses.isEmpty()) {
             content.addView(emptyBox("今天没有用药安排", "去「药品」里添加药品和提醒时间"))
         } else {
@@ -331,7 +353,7 @@ class MainActivity : Activity() {
 
         val prn = Store.activeMeds().filter { it.schedType == "prn" }
         if (prn.isNotEmpty()) {
-            sectionTitle("按需用药", "点了就记账扣库存")
+            secTitle("按需用药", "点了就记账扣库存")
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             prn.forEach { m ->
@@ -366,10 +388,18 @@ class MainActivity : Activity() {
         content.addView(tip, lp(MATCH, WRAP, 0f, 0, 18, 0, 0))
     }
 
+    /** 富文本：把后半段染成强调色（用于「已完成 3/4」） */
+    private fun buildSpannable(prefix: String, accent: String, accentColor: Int): android.text.SpannableString {
+        val s = android.text.SpannableString(prefix + accent)
+        s.setSpan(android.text.style.ForegroundColorSpan(accentColor), prefix.length, s.length, 0)
+        return s
+    }
+
     private fun pendingCard(dose: Dose): View {
         val late = Duration.between(dose.at(), LocalDateTime.now()).toMinutes()
         val tint = if (late > 30) C.red else C.amber
-        val c = card(16, shade(tint, 26), shade(tint, 80)).apply {
+        val bgDim = if (late > 30) C.redDim else C.amberDim
+        val c = card(17, bgDim, shade(tint, 90)).apply {
             setPadding(dp(15), dp(14), dp(15), dp(14))
         }
         val top = LinearLayout(this).apply {
@@ -421,25 +451,56 @@ class MainActivity : Activity() {
     private fun doseRow(dose: Dose, now: LocalDateTime): View {
         val status = Store.effectiveStatus(dose, now)
         val log = Store.logFor(dose.key)
+        val done = status == "taken"
+        val wait = status == "pending" || status == "snoozed"
+        val bad = status == "missed" || status == "skipped"
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(9), 0, dp(9))
+            setPadding(0, dp(8), 0, dp(8))
         }
-        row.addView(tv(dose.time.format(Store.TF), 12f, C.muted).apply { width = dp(42) })
-        row.addView(View(this).apply { background = roundBg(dose.med.color, 999) }, lp(dp(8), dp(8), 0f, 0, 4, 10, 0))
 
+        // 左：时间 + 状态小字
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        left.addView(tv(dose.time.format(Store.TF), 12.5f, C.text2, true).apply { width = dp(46) })
+        val stateLabel = when (status) {
+            "taken" -> "已服"
+            "pending" -> "待确认"
+            "snoozed" -> "推迟"
+            "missed" -> "漏服"
+            "skipped" -> "已跳过"
+            else -> "待服"
+        }
+        val stateColor = if (done) C.mint else if (bad) C.red else if (wait) C.amber else C.muted
+        left.addView(tv(stateLabel, 9.5f, stateColor), lp(dp(46), WRAP, 0f, 0, 3, 0, 0))
+        row.addView(left)
+
+        // 中：时间轴圆点（此处用固定高度占位，竖线在下一行由外层容器统一绘制效果简化为圆点）
+        val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val dot = View(this).apply {
+            background = when {
+                done -> roundBg(C.mint, 999)
+                bad -> roundBg(C.red, 999)
+                wait -> GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.TRANSPARENT); setStroke(dp(2), C.amber) }
+                else -> GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.surface2); setStroke(dp(2), C.lineStrong) }
+            }
+        }
+        mid.addView(dot, lp(dp(11), dp(11), 0f, 0, 2, 0, 0))
+        row.addView(mid, lp(dp(16), WRAP, 0f, 0, 13, 0, 0))
+
+        // 右：药名 + 状态 chip + 详情 + 操作
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        top.addView(tv(dose.med.name, 14f, if (status == "taken") C.text2 else C.text), lp(0, WRAP, 1f))
+        top.addView(tv(dose.med.name, 13f, if (done) C.text2 else C.text, !done), lp(0, WRAP, 1f))
         top.addView(chip(status, chipLabel(status, log, dose)))
         body.addView(top)
         body.addView(
             tv(
                 "${Store.fmtStock(dose.med.doseAmount)}${dose.med.doseUnit} · ${dose.med.food}",
-                11.5f, C.muted
+                11f, C.muted
             ), lp(WRAP, WRAP, 0f, 0, 3, 0, 0)
         )
         if (status == "missed" || status == "skipped" || status == "taken") {
@@ -476,15 +537,15 @@ class MainActivity : Activity() {
         val lowN = infos.count { it.second.low || it.second.out }
         val expN = infos.count { it.second.expiring || it.second.expired }
 
-        header("共 ${meds.size} 种在服", "我的药箱", "添加") {
+        header("用药清单", "我的药箱", "${meds.size} 种药品正在服用", "添加") {
             startActivity(Intent(this, MedEditActivity::class.java))
         }
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(miniStat("$lowN", "需补货", if (lowN > 0) C.amber else C.text), lp(0, WRAP, 1f))
-        row.addView(miniStat("$expN", "近效期", if (expN > 0) C.red else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
-        row.addView(miniStat("${meds.size}", "在服药品", C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
-        content.addView(row, lp(MATCH, WRAP, 0f, 0, 0, 0, 14))
+        row.addView(stat("${meds.size}", "在服药品", C.text), lp(0, WRAP, 1f))
+        row.addView(stat("$lowN", "需补货", if (lowN > 0) C.amber else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        row.addView(stat("$expN", "近效期", if (expN > 0) C.red else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        content.addView(row, lp(MATCH, WRAP, 0f, 0, 0, 0, 12))
 
         if (meds.isEmpty()) {
             content.addView(emptyBox("药箱是空的", "先添加一种药，再设置提醒时间"))
@@ -572,15 +633,53 @@ class MainActivity : Activity() {
     private fun buildLogs() {
         val now = LocalDateTime.now()
         val s7 = Store.stats7(now)
-        header("用药档案", "吃药记录", "补记") { quickLogDialog(null) }
+        header("坚持看得见", "服药记录", "每一次按时服药，都值得记录", "补记") { quickLogDialog(null) }
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(statCard("${s7.rate}%", "近 7 天依从率", C.mint), lp(0, WRAP, 1f))
-        row.addView(statCard("${s7.missed}", "漏服次数", if (s7.missed > 0) C.red else C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
-        row.addView(statCard("${s7.streak}", "连续达标", C.text), lp(0, WRAP, 1f, 10, 0, 0, 0))
-        content.addView(row, lp(MATCH, WRAP, 0f, 0, 0, 0, 16))
+        /* 依从率大卡 */
+        val rate = card(17).apply { setPadding(dp(16), dp(15), dp(16), dp(15)) }
+        val rr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val rateNum = tv("${s7.rate}%", 30f, C.mint, true).apply { isSingleLine = true }
+        rr.addView(rateNum)
+        val rInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rInfo.addView(tv("近 7 天依从率", 12f, C.text2), lp(WRAP, WRAP, 0f, 0, 16, 0, 0))
+        rInfo.addView(buildSpannable("连续达标 ", "${s7.streak} 天", C.text).let {
+            tv(it, 12f, C.text2)
+        }, lp(WRAP, WRAP, 0f, 0, 4, 0, 0))
+        rInfo.addView(tv(if (s7.missed == 0) "保持得很好，继续加油" else "有 ${s7.missed} 次漏服，记得补记", 11f, C.muted), lp(WRAP, WRAP, 0f, 0, 5, 0, 0))
+        rr.addView(rInfo, lp(0, WRAP, 1f))
+        rate.addView(rr)
+        content.addView(rate, lp(MATCH, WRAP, 0f, 0, 0, 0, 12))
 
-        content.addView(calendarCard(), lp(MATCH, WRAP, 0f, 0, 0, 0, 16))
+        /* 日历卡：右上角月历/周历切换 */
+        val calCard = card(17).apply { setPadding(dp(12), dp(12), dp(12), dp(8)) }
+        val calHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundBg(C.surface2, 8)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        val mBtn = actionBtn("月历", if (calMode == "month") C.mintInk else C.muted,
+            if (calMode == "month") C.mint else Color.TRANSPARENT, size = 10.5f).apply {
+            setPadding(dp(11), dp(4), dp(11), dp(4))
+            setOnClickListener { calMode = "month"; render() }
+        }
+        val wBtn = actionBtn("周历", if (calMode == "week") C.mintInk else C.muted,
+            if (calMode == "week") C.mint else Color.TRANSPARENT, size = 10.5f).apply {
+            setPadding(dp(11), dp(4), dp(11), dp(4))
+            setOnClickListener { calMode = "week"; render() }
+        }
+        tabs.addView(mBtn); tabs.addView(wBtn)
+        calHead.addView(tabs, lp(WRAP, WRAP, 0f, 0, 0, 0, 0))
+        calCard.addView(calHead)
+        if (calMode == "month") {
+            calCard.addView(calendarInner(), lp(MATCH, WRAP, 0f, 0, 0, 0, 0))
+        } else {
+            calCard.addView(weekInner(now), lp(MATCH, WRAP, 0f, 0, 6, 0, 0))
+        }
+        content.addView(calCard, lp(MATCH, WRAP, 0f, 0, 0, 0, 14))
 
         val st = Store.dayStats(selDay, now)
         val head = LinearLayout(this).apply {
@@ -594,6 +693,11 @@ class MainActivity : Activity() {
         )
         head.addView(tv(if (st != null) "${st.taken}/${st.total} 已服" else "无用药计划", 11.5f, C.muted))
         content.addView(head)
+
+        if (st == null) {
+            content.addView(emptyBox("这天没有用药安排", ""))
+            return
+        }
 
         if (st == null) {
             content.addView(emptyBox("这天没有用药安排", ""))
@@ -684,8 +788,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun calendarCard(): View {
-        val c = card(16).apply { setPadding(dp(12), dp(12), dp(12), dp(8)) }
+    /** 月历主体（翻月头 + 星期行 + 日期网格），外层卡片由调用方提供 */
+    private fun calendarInner(): View {
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -778,11 +883,64 @@ class MainActivity : Activity() {
         return c
     }
 
+    /** 周历主体：以 selDay 所在周为准，周一到周日七天，带状态点 */
+    private fun weekInner(now: LocalDateTime): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val monday = selDay.minusDays((selDay.dayOfWeek.value - 1).toLong())
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (i in 0 until 7) {
+            val date = monday.plusDays(i.toLong())
+            val isSel = date == selDay
+            val isToday = date == LocalDate.now()
+            val st = Store.dayStats(date, now)
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                setOnClickListener { selDay = date; render() }
+                setPadding(dp(2), dp(9), dp(2), dp(8))
+                background = roundBg(if (isSel) C.mint else Color.TRANSPARENT, 13)
+            }
+            val w = tv(Store.WEEK[date.dayOfWeek.value % 7], 10f,
+                if (isSel) C.mintInk else C.muted)
+            cell.addView(w)
+            cell.addView(tv("${date.dayOfMonth}", 15f,
+                if (isSel) C.mintInk else if (isToday) C.mint else C.text, true),
+                lp(WRAP, WRAP, 0f, 0, 5, 0, 0))
+            val dotColor = when {
+                st == null -> Color.TRANSPARENT
+                st.missed > 0 || st.skipped > 0 -> if (isSel) C.mintInk else C.red
+                st.taken == st.total && st.total > 0 -> if (isSel) C.mintInk else C.mint
+                else -> if (isSel) C.mintInk else C.amber
+            }
+            cell.addView(View(this).apply { background = roundBg(dotColor, 999) },
+                lp(dp(4), dp(4), 0f, 0, 5, 0, 0))
+            row.addView(cell, lp(0, WRAP, 1f))
+        }
+        wrap.addView(row)
+        // 翻周按钮
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        nav.addView(actionBtn("‹ 上一周", C.text2, C.surface2, size = 11f).apply {
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setOnClickListener { selDay = selDay.minusWeeks(1); render() }
+        }, lp(0, WRAP, 1f))
+        nav.addView(actionBtn("下一周 ›", C.text2, C.surface2, size = 11f).apply {
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setOnClickListener { selDay = selDay.plusWeeks(1); render() }
+        }, lp(0, WRAP, 1f, 0, 8, 0, 0))
+        wrap.addView(nav)
+        return wrap
+    }
+
     /* ======================= 购药 ======================= */
 
     private fun buildShop() {
         val list = Store.purchaseList()
-        header("库存与效期预警", "购药提醒", null) {}
+        header("库存与效期预警", "购药提醒", "及时补货，别断药")
 
         if (list.isEmpty()) {
             content.addView(emptyBox("暂时不用买药", "库存充足、效期正常。用完或快过期时会出现在这里。"))
@@ -856,9 +1014,52 @@ class MainActivity : Activity() {
     /* ======================= 设置 ======================= */
 
     private fun buildSettings() {
-        header("提醒与数据", "我的", null) {}
+        header("偏好与设置", "我的", "提醒 · 隐私 · 数据", avatar = "D")
 
-        var g = group("提醒强度")
+        /* 用户卡 */
+        val profile = card(17).apply { setPadding(dp(15), dp(14), dp(15), dp(14)) }
+        val pr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        pr.addView(tv("D", 19f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = roundBg(C.mint, 16)
+            width = dp(52); height = dp(52)
+        })
+        val days = try {
+            Store.logs.map { Instant.ofEpochMilli(it.takenAt).atZone(ZoneId.systemDefault()).toLocalDate() }
+                .distinct().size
+        } catch (e: Exception) { 0 }
+        val pcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pcol.addView(tv("Domain", 16f, C.text, true), lp(WRAP, WRAP, 0f, 0, 14, 0, 0))
+        pcol.addView(tv("已坚持记录 $days 天", 11.5f, C.muted))
+        pr.addView(pcol, lp(0, WRAP, 1f))
+        profile.addView(pr)
+        content.addView(profile, lp(MATCH, WRAP, 0f, 0, 0, 0, 0))
+
+        /* 外观主题 */
+        var g = group("外观主题")
+        row2(g, "界面主题", "星夜为深色，晨光为浅色，或跟随系统", null, first = true)
+        val themeSeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val themeOptions = listOf("system" to "跟随系统", "dark" to "星夜", "light" to "晨光")
+        themeOptions.forEach { (key, label) ->
+            val on = Store.theme == key
+            themeSeg.addView(actionBtn(label, if (on) C.onMint else C.muted,
+                if (on) C.mint else C.surface2, size = 11.5f).apply {
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setOnClickListener {
+                    if (Store.theme != key) {
+                        Store.theme = key; Store.save()
+                        C.applyTheme(Store.isDark(this@MainActivity))
+                        recreate()
+                    }
+                }
+            }, lp(0, WRAP, 1f, 0, 0, 6, 0))
+        }
+        g.addView(themeSeg)
+
+        g = group("提醒强度")
         row2(g, "重复提醒间隔", "未确认就一直按这个节奏提醒", null, first = true)
         val seg = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1050,25 +1251,65 @@ class MainActivity : Activity() {
 
     /* ======================= 通用控件 ======================= */
 
-    private fun header(eyebrow: String, title: String, action: String?, onAction: () -> Unit) {
+    /**
+     * 设计稿头部：eyebrow（日期/栏目） + 25sp 粗标题 + 副标题 + 可选头像 + 可选操作按钮。
+     * avatar 传 null 时不显示头像；sub 传 null 时不显示副标题。
+     */
+    private fun header(
+        eyebrow: String, title: String, sub: String? = null,
+        action: String? = null, avatar: String? = null, onAction: () -> Unit = {}
+    ) {
         val h = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-            setPadding(0, dp(6), 0, dp(16))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(16))
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(tv(eyebrow, 11.5f, C.muted))
-        col.addView(tv(title, 25f, C.text, true), lp(WRAP, WRAP, 0f, 0, 6, 0, 0))
+        col.addView(tv(eyebrow, 11.5f, C.muted).apply { letterSpacing = 0.3f })
+        col.addView(tv(title, 25f, C.text, true).apply {
+            setPadding(0, dp(5), 0, 0); isSingleLine = true
+        }, lp(WRAP, WRAP))
+        if (sub != null) {
+            col.addView(tv(sub, 12.5f, C.text2), lp(WRAP, WRAP, 0f, 0, 5, 0, 0))
+        }
         h.addView(col, lp(0, WRAP, 1f))
-        if (action != null) {
-            h.addView(actionBtn(action, C.text, C.surface, C.lineStrong).apply {
-                setPadding(dp(14), dp(9), dp(14), dp(9))
+        if (avatar != null) {
+            h.addView(tv(avatar, 14f, C.mint, true).apply {
+                gravity = Gravity.CENTER
+                background = roundBg(C.mintDim, 13)
+                setPadding(0, dp(9), 0, dp(9))
+                width = dp(38); height = dp(38)
+            }, lp(WRAP, WRAP, 0f, 12, 0, 0))
+        } else if (action != null) {
+            h.addView(actionBtn(action, C.onMint, C.mint).apply {
+                setPadding(dp(15), dp(9), dp(15), dp(9))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setOnClickListener { onAction() }
-            })
+            }, lp(WRAP, WRAP, 0f, 12, 0, 0))
         }
         content.addView(h)
+    }
+
+    /** 设计稿分区标题：左粗标题 + 右弱提示 */
+    private fun secTitle(text: String, trailing: String? = null, top: Int = 19) {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        r.addView(tv(text, 13.5f, C.text, true))
+        if (trailing != null) {
+            r.addView(tv(trailing, 11f, C.muted).apply { gravity = Gravity.END }, lp(0, WRAP, 1f))
+        }
+        content.addView(r, lp(MATCH, WRAP, 0f, top, 2, 0, 10))
+    }
+
+    /** 设计稿统计小卡：上大数字 + 下标签 */
+    private fun stat(value: String, label: String, color: Int): View {
+        val c = card(13).apply { setPadding(dp(12), dp(11), dp(12), dp(10)) }
+        c.addView(tv(value, 20f, color, true))
+        c.addView(tv(label, 11f, C.muted), lp(WRAP, WRAP, 0f, 0, 2, 0, 0))
+        return c
     }
 
     private fun sectionTitle(text: String, trailing: String? = null) {

@@ -2,14 +2,27 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorPrimary">#FF3DDC97</item>
-        <item name="android:colorPrimaryDark">#FF080B10</item>
+        <item name="android:colorPrimaryDark">#FF0B0F16</item>
         <item name="android:colorAccent">#FF3DDC97</item>
-        <item name="android:windowBackground">#FF080B10</item>
-        <item name="android:textColorPrimary">#FFE9F0F8</item>
-        <item name="android:textColorSecondary">#FF8A9AAD</item>
-        <item name="android:navigationBarColor">#FF080B10</item>
-        <item name="android:statusBarColor">#FF080B10</item>
+        <item name="android:windowBackground">#FF0B0F16</item>
+        <item name="android:textColorPrimary">#FFEDF3FA</item>
+        <item name="android:textColorSecondary">#FFA9BACD</item>
+        <item name="android:navigationBarColor">#FF0B0F16</item>
+        <item name="android:statusBarColor">#FF0B0F16</item>
         <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- 晨光（浅色）主题：所有颜色走 C 的动态 token，这里只定系统栏与窗口底 -->
+    <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#FF12A873</item>
+        <item name="android:colorPrimaryDark">#FFF3F6FA</item>
+        <item name="android:colorAccent">#FF12A873</item>
+        <item name="android:windowBackground">#FFF3F6FA</item>
+        <item name="android:textColorPrimary">#FF13273A</item>
+        <item name="android:textColorSecondary">#FF4C6377</item>
+        <item name="android:navigationBarColor">#FFF3F6FA</item>
+        <item name="android:statusBarColor">#FFF3F6FA</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <!-- 下拉通知点进来的小面板，按对话框样式浮在通知栏上方 -->

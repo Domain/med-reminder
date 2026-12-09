@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>记得吃药 · 设计系统 v1.0</title>
+<style>
+:root{
+  --bg:#080B10; --bgSoft:#0D1218; --surface:#131A23; --surface2:#1A232E;
+  --text:#E9F0F8; --text2:#A9B8C9; --muted:#77879A;
+  --mint:#3DDC97; --blue:#5AA9FF; --amber:#FFB020; --red:#FF6B6B;
+  --purple:#B98CFF; --onMint:#04231A;
+  --line:rgba(255,255,255,.08); --lineStrong:rgba(255,255,255,.14);
+  --radius:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.6; font-size:14px; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1080px;margin:0 auto;padding:0 32px 100px}
+a{color:var(--mint);text-decoration:none}
+
+/* 顶部 */
+.hero{padding:72px 0 40px;border-bottom:1px solid var(--line)}
+.badge{display:inline-block;font-size:11px;letter-spacing:.14em;color:var(--mint);
+  padding:5px 11px;border:1px solid rgba(61,220,151,.3);border-radius:999px;margin-bottom:22px}
+.hero h1{font-size:40px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.hero h1 span{color:var(--mint)}
+.hero p{color:var(--text2);font-size:15px;margin-top:16px;max-width:640px}
+.meta{display:flex;gap:28px;margin-top:28px;flex-wrap:wrap}
+.meta div{font-size:12px;color:var(--muted)}
+.meta b{display:block;color:var(--text);font-size:14px;font-weight:600;margin-top:2px}
+
+/* 目录 */
+.toc{display:flex;flex-wrap:wrap;gap:8px;padding:26px 0;border-bottom:1px solid var(--line)}
+.toc a{font-size:12px;color:var(--text2);padding:6px 12px;border:1px solid var(--line);
+  border-radius:999px;transition:.15s}
+.toc a:hover{border-color:var(--mint);color:var(--mint)}
+
+/* 区块 */
+section{padding-top:56px}
+.sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+.sec-n{font-size:12px;color:var(--mint);font-weight:600;font-variant-numeric:tabular-nums}
+h2{font-size:24px;font-weight:700;letter-spacing:-.01em}
+.sec-desc{color:var(--muted);font-size:13px;margin-bottom:26px;max-width:700px}
+h3{font-size:14px;font-weight:600;margin:30px 0 14px;color:var(--text2)}
+
+/* 色板 */
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.sw{border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.sw .chip{height:76px;display:flex;align-items:flex-end;padding:10px 12px}
+.sw .info{padding:10px 12px;background:var(--surface)}
+.sw .nm{font-size:12px;font-weight:600;color:var(--text)}
+.sw .hx{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:3px}
+.sw .us{font-size:11px;color:var(--text2);margin-top:5px}
+.ratio{font-size:10px;font-family:ui-monospace,monospace;padding:1px 6px;border-radius:4px;margin-left:6px}
+.g-aaa{background:rgba(61,220,151,.16);color:var(--mint)}
+.g-aa{background:rgba(90,169,255,.16);color:var(--blue)}
+.g-warn{background:rgba(255,176,32,.16);color:var(--amber)}
+.g-fail{background:rgba(255,107,107,.18);color:var(--red)}
+
+/* 字阶 */
+.type-row{display:flex;align-items:baseline;gap:20px;padding:13px 0;border-bottom:1px solid var(--line)}
+.type-row:last-child{border-bottom:0}
+.type-label{width:150px;flex-shrink:0;font-size:11px;color:var(--muted)}
+.type-label b{display:block;color:var(--text2);font-size:12px;font-weight:600}
+.type-sample{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.type-size{width:60px;text-align:right;font-size:11px;color:var(--muted);font-family:ui-monospace,monospace}
+
+/* 间距 / 圆角 */
+.scale-row{display:flex;align-items:center;gap:14px;padding:7px 0}
+.scale-name{width:90px;font-size:11px;color:var(--muted);font-family:ui-monospace,monospace}
+.scale-bar{height:14px;background:var(--mint);border-radius:3px;opacity:.85}
+.scale-val{font-size:11px;color:var(--text2);font-family:ui-monospace,monospace}
+.radius-grid{display:flex;flex-wrap:wrap;gap:16px}
+.radius-item{text-align:center;width:88px}
+.radius-box{height:60px;background:var(--surface2);border:1px solid var(--lineStrong);margin-bottom:8px}
+.radius-item span{font-size:11px;color:var(--muted);font-family:ui-monospace,monospace}
+
+/* 组件 */
+.demo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.panel-t{font-size:11px;color:var(--muted);letter-spacing:.08em;margin-bottom:16px;text-transform:uppercase}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{font-size:13px;font-weight:600;padding:10px 18px;border-radius:999px}
+.btn-primary{background:var(--mint);color:var(--onMint)}
+.btn-block{background:var(--mint);color:var(--onMint);border-radius:12px}
+.btn-secondary{background:var(--surface2);color:var(--text);border:1px solid var(--lineStrong)}
+.btn-ghost{background:rgba(255,255,255,.06);color:var(--text2);border:1px solid rgba(255,255,255,.16)}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:10.5px;padding:4px 10px;border-radius:999px;font-weight:500}
+.chip.taken{color:var(--mint);background:rgba(61,220,151,.13)}
+.chip.pending{color:var(--amber);background:rgba(255,176,32,.16)}
+.chip.snoozed{color:var(--blue);background:rgba(90,169,255,.13)}
+.chip.missed{color:var(--red);background:rgba(255,107,107,.13)}
+.chip.skipped{color:var(--muted);background:rgba(119,135,154,.13)}
+
+/* 设置行 */
+.settings{border-radius:16px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
+.srow{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow .t{font-size:13.5px;color:var(--text)}
+.srow .s{font-size:11px;color:var(--muted);margin-top:3px}
+.switch{width:38px;height:22px;border-radius:999px;background:var(--mint);position:relative;flex-shrink:0}
+.switch::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;
+  top:2px;right:2px}
+.pill-btn{font-size:11.5px;color:var(--mint);background:rgba(61,220,151,.1);padding:5px 12px;border-radius:999px}
+
+/* 卡片 + 圆环 */
+.card-demo{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px}
+.stat-row{display:flex;gap:10px}
+.stat{flex:1;background:var(--surface2);border-radius:12px;padding:12px}
+.stat .v{font-size:21px;font-weight:700;color:var(--mint)}
+.stat .l{font-size:10.5px;color:var(--muted);margin-top:2px}
+.ring{width:96px;height:96px;position:relative;flex-shrink:0}
+.ring svg{transform:rotate(-90deg)}
+.ring .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:22px;font-weight:700;color:var(--text)}
+
+/* 状态机 */
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px}
+.node{padding:8px 14px;border-radius:10px;border:1px solid var(--lineStrong);background:var(--surface)}
+.node b{font-weight:600}
+.arrow{color:var(--muted)}
+
+/* 审计表 */
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:11px;letter-spacing:.05em}
+td:first-child{color:var(--text2)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.note{border-left:2px solid var(--amber);background:rgba(255,176,32,.05);
+  padding:14px 18px;border-radius:0 8px 8px 0;font-size:12px;color:var(--text2);margin-top:18px}
+.note b{color:var(--amber)}
+
+footer{margin-top:70px;padding-top:26px;border-top:1px solid var(--line);
+  font-size:11px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+@media(max-width:640px){.wrap{padding:0 18px 60px}.hero h1{font-size:30px}
+  .demo-grid{grid-template-columns:1fr}.type-label{width:100px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="hero">
+  <div class="badge">DESIGN SYSTEM · v1.0</div>
+  <h1>记得吃药 <span>设计系统</span></h1>
+  <p>一套根植于真实代码的视觉语言。所有 token 均从 <span class="mono">Ui.kt</span>、主题文件与组件调用中提取，可直接在项目中落地，而非凭空设计。</p>
+  <div class="meta">
+    <div>对应版本<b>App v2.2</b></div>
+    <div>色彩令牌<b>18 个</b></div>
+    <div>字号阶梯<b>16 档</b></div>
+    <div>无障碍标准<b>WCAG 2.1 AA</b></div>
+  </div>
+</div>
+
+<nav class="toc">
+  <a href="#color">色彩系统</a>
+  <a href="#type">字体排印</a>
+  <a href="#space">间距与圆角</a>
+  <a href="#comp">组件库</a>
+  <a href="#state">状态语义</a>
+  <a href="#a11y">无障碍审计</a>
+</nav>
+
+<section id="color">
+  <div class="sec-h"><span class="sec-n">01</span><h2>色彩系统</h2></div>
+  <p class="sec-desc">深色背景 + 薄荷绿品牌色。描边用半透明白叠加，自动适配任意底色。每个色块标注真实 HEX 与代码常量名。</p>
+
+  <h3>中性层级 · Neutrals</h3>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#080B10"></div><div class="info"><div class="nm">bg <span class="ratio g-aaa">17.2</span></div><div class="hx">#080B10 · C.bg</div><div class="us">页面背景</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0D1218"></div><div class="info"><div class="nm">bgSoft</div><div class="hx">#0D1218 · C.bgSoft</div><div class="us">次级背景</div></div></div>
+    <div class="sw"><div class="chip" style="background:#131A23"></div><div class="info"><div class="nm">surface <span class="ratio g-aaa">15.2</span></div><div class="hx">#131A23 · C.surface</div><div class="us">卡片表面</div></div></div>
+    <div class="sw"><div class="chip" style="background:#1A232E"></div><div class="info"><div class="nm">surface2</div><div class="hx">#1A232E</div><div class="us">抬起表面</div></div></div>
+  </div>
+
+  <h3>文本层级 · Text</h3>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#E9F0F8"></div><div class="info"><div class="nm">text <span class="ratio g-aaa">AAA</span></div><div class="hx">#E9F0F8</div><div class="us">主文本 · C.text</div></div></div>
+    <div class="sw"><div class="chip" style="background:#A9B8C9"></div><div class="info"><div class="nm">text2 <span class="ratio g-aaa">AAA</span></div><div class="hx">#A9B8C9</div><div class="us">副文本 · C.text2</div></div></div>
+    <div class="sw"><div class="chip" style="background:#77879A"></div><div class="info"><div class="nm">muted <span class="ratio g-aa">AA</span></div><div class="hx">#77879A</div><div class="us">辅助信息 · C.muted</div></div></div>
+  </div>
+
+  <h3>品牌与语义色 · Brand & Semantic</h3>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#3DDC97"></div><div class="info"><div class="nm">mint <span class="ratio g-aaa">AAA</span></div><div class="hx">#3DDC97</div><div class="us">品牌 / 已吃 / 成功</div></div></div>
+    <div class="sw"><div class="chip" style="background:#5AA9FF"></div><div class="info"><div class="nm">blue <span class="ratio g-aaa">AAA</span></div><div class="hx">#5AA9FF</div><div class="us">推迟 / 信息</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FFB020"></div><div class="info"><div class="nm">amber <span class="ratio g-aaa">AAA</span></div><div class="hx">#FFB020</div><div class="us">待吃 / 警告</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FF6B6B"></div><div class="info"><div class="nm">red <span class="ratio g-aa">AA</span></div><div class="hx">#FF6B6B</div><div class="us">漏服 / 错误</div></div></div>
+    <div class="sw"><div class="chip" style="background:#B98CFF"></div><div class="info"><div class="nm">purple <span class="ratio g-aa">AA</span></div><div class="hx">#B98CFF</div><div class="us">扩展强调</div></div></div>
+  </div>
+
+  <h3>药品调色板 · Med palette</h3>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#4C9AFF;height:52px"></div><div class="info"><div class="hx">#4C9AFF</div></div></div>
+    <div class="sw"><div class="chip" style="background:#3DDC97;height:52px"></div><div class="info"><div class="hx">#3DDC97</div></div></div>
+    <div class="sw"><div class="chip" style="background:#B98CFF;height:52px"></div><div class="info"><div class="hx">#B98CFF</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FFB020;height:52px"></div><div class="info"><div class="hx">#FFB020</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FF6B8A;height:52px"></div><div class="info"><div class="hx">#FF6B8A</div></div></div>
+    <div class="sw"><div class="chip" style="background:#4DD0E1;height:52px"></div><div class="info"><div class="hx">#4DD0E1</div></div></div>
+  </div>
+</section>
+
+<section id="type">
+  <div class="sec-h"><span class="sec-n">02</span><h2>字体排印</h2></div>
+  <p class="sec-desc">系统默认无衬线字体，中文跟随系统。所有文本关闭 fontPadding 以精确居中。精选层级如下，完整 16 档见规范文档。</p>
+  <div class="type-row"><div class="type-label"><b>Display</b>页面主标题</div><div class="type-sample" style="font-size:25px;font-weight:700">今天该吃了吗</div><div class="type-size">25 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>H1</b>统计数值</div><div class="type-sample" style="font-size:21px;font-weight:700;color:var(--mint)">86%</div><div class="type-size">21 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>H4</b>全屏主按钮</div><div class="type-sample" style="font-size:18px;font-weight:700">我已经吃了</div><div class="type-size">18 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>Subtitle</b>区块标题</div><div class="type-sample" style="font-size:14px;font-weight:600">今日待办</div><div class="type-size">14 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>Body</b>设置行标题</div><div class="type-sample" style="font-size:13.5px">隐私模式 · 隐藏药品名</div><div class="type-size">13.5 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>Caption</b>说明文字</div><div class="type-sample" style="font-size:11.5px;color:var(--text2)">点通知可直接标记已吃 / 推迟 / 跳过</div><div class="type-size">11.5 sp</div></div>
+  <div class="type-row"><div class="type-label"><b>Micro</b>状态标签</div><div class="type-sample" style="font-size:10.5px;color:var(--muted)">已超时 12 分钟 · 打开 App 查看</div><div class="type-size">10.5 sp</div></div>
+</section>
+
+<section id="space">
+  <div class="sec-h"><span class="sec-n">03</span><h2>间距与圆角</h2></div>
+  <p class="sec-desc">以 4dp 为基准网格，允许 1dp 半档微调。页面容器左右 24dp，卡片间距 10–14dp。</p>
+  <h3>间距阶梯</h3>
+  <div class="scale-row"><span class="scale-name">space-1</span><div class="scale-bar" style="width:4px"></div><span class="scale-val">4dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-2</span><div class="scale-bar" style="width:8px"></div><span class="scale-val">8dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-3</span><div class="scale-bar" style="width:12px"></div><span class="scale-val">12dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-4</span><div class="scale-bar" style="width:16px"></div><span class="scale-val">16dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-5</span><div class="scale-bar" style="width:20px"></div><span class="scale-val">20dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-6</span><div class="scale-bar" style="width:24px"></div><span class="scale-val">24dp</span></div>
+  <div class="scale-row"><span class="scale-name">space-8</span><div class="scale-bar" style="width:32px"></div><span class="scale-val">32dp</span></div>
+
+  <h3>圆角阶梯</h3>
+  <div class="radius-grid">
+    <div class="radius-item"><div class="radius-box" style="border-radius:3px"></div><span>3 · 色标</span></div>
+    <div class="radius-item"><div class="radius-box" style="border-radius:8px"></div><span>8 · 时间</span></div>
+    <div class="radius-item"><div class="radius-box" style="border-radius:12px"></div><span>12 · 按钮</span></div>
+    <div class="radius-item"><div class="radius-box" style="border-radius:16px"></div><span>16 · 分组</span></div>
+    <div class="radius-item"><div class="radius-box" style="border-radius:18px"></div><span>18 · 卡片</span></div>
+    <div class="radius-item"><div class="radius-box" style="border-radius:999px"></div><span>999 · 胶囊</span></div>
+  </div>
+</section>
+
+<section id="comp">
+  <div class="sec-h"><span class="sec-n">04</span><h2>组件库</h2></div>
+  <p class="sec-desc">所有组件走 <span class="mono">Ui.kt</span> 工厂函数，禁止散落手写样式。以下是真实组件的视觉还原。</p>
+  <div class="demo-grid">
+    <div class="panel">
+      <div class="panel-t">按钮 · Buttons</div>
+      <div class="btn-row">
+        <span class="btn btn-primary">已吃了</span>
+        <span class="btn btn-secondary">推迟 10 分钟</span>
+        <span class="btn btn-ghost">跳过</span>
+      </div>
+      <div class="btn-row" style="margin-top:14px">
+        <span class="btn btn-block" style="flex:1;text-align:center">导出备份文件</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-t">设置行 · Settings</div>
+      <div class="settings">
+        <div class="srow"><div><div class="t">隐私模式</div><div class="s">提醒时不显示药品名</div></div><div class="switch"></div></div>
+        <div class="srow"><div><div class="t">通知权限</div><div class="s">提醒能否送达</div></div><span class="pill-btn">已就绪</span></div>
+        <div class="srow"><div><div class="t">检查更新</div><div class="s">从 GitHub Release 下载</div></div><span class="pill-btn">手动检查</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-t">统计卡 + 圆环 · Progress</div>
+      <div style="display:flex;gap:18px;align-items:center">
+        <div class="ring">
+          <svg width="96" height="96">
+            <circle cx="48" cy="48" r="38" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="8"></circle>
+            <circle cx="48" cy="48" r="38" fill="none" stroke="#3DDC97" stroke-width="8"
+              stroke-linecap="round" stroke-dasharray="238.8" stroke-dashoffset="33.4"></circle>
+          </svg>
+          <div class="pct">86%</div>
+        </div>
+        <div class="stat-row" style="flex:1">
+          <div class="stat"><div class="v">12</div><div class="l">本月已服</div></div>
+          <div class="stat"><div class="v" style="color:var(--amber)">2</div><div class="l">待处理</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-t">卡片 · Card</div>
+      <div class="card-demo">
+        <div style="font-size:15px;font-weight:600;margin-bottom:6px">维生素 D3</div>
+        <div style="font-size:11.5px;color:var(--text2);margin-bottom:12px">1 粒 · 饭后 · 每日 08:00</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="chip taken">已吃 08:02</span>
+          <span style="width:9px;height:9px;border-radius:3px;background:#3DDC97"></span>
+          <span style="font-size:11px;color:var(--muted)">剩 18 粒</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="state">
+  <div class="sec-h"><span class="sec-n">05</span><h2>状态语义</h2></div>
+  <p class="sec-desc">五种服药状态用「颜色 + 文案」双编码，不依赖颜色单独传达信息。<span class="mono">chip()</span> 是状态语义的唯一出口。</p>
+  <div class="chips" style="margin-bottom:24px">
+    <span class="chip taken">taken · 已吃</span>
+    <span class="chip pending">pending · 待吃</span>
+    <span class="chip snoozed">snoozed · 推迟</span>
+    <span class="chip missed">missed · 漏服</span>
+    <span class="chip skipped">skipped · 跳过</span>
+  </div>
+  <h3>服药状态机</h3>
+  <div class="flow">
+    <div class="node"><b style="color:var(--amber)">待吃</b></div><span class="arrow">─点已吃了→</span>
+    <div class="node"><b style="color:var(--mint)">已吃</b></div>
+    <span class="arrow">｜</span>
+    <div class="node"><b style="color:var(--blue)">推迟 10 分钟</b><div style="font-size:10px;color:var(--muted)">到期后回到待吃</div></div>
+    <span class="arrow">｜</span>
+    <div class="node"><b style="color:var(--muted)">跳过</b></div>
+    <span class="arrow">｜</span>
+    <div class="node"><b style="color:var(--red)">漏服</b><div style="font-size:10px;color:var(--muted)">超时未确认 · 提醒渐密</div></div>
+  </div>
+  <div class="note">未确认前提醒<span style="color:var(--text)">不会停止</span>；超时 15 分钟后间隔缩至 3 分钟，1 小时后 2 分钟，免打扰时段 ×4 拉长。</div>
+</section>
+
+<section id="a11y">
+  <div class="sec-h"><span class="sec-n">06</span><h2>无障碍审计</h2></div>
+  <p class="sec-desc">WCAG 2.1 相对亮度算法精确计算。AA 正文 ≥ 4.5:1，大字 ≥ 3:1。数据由 <span class="mono">contrast.py</span> 生成。</p>
+  <table>
+    <thead><tr><th>前景 / 背景</th><th>比值</th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td>text / bg</td><td class="mono">17.16</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>text / surface</td><td class="mono">15.24</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>text2 / surface</td><td class="mono">8.66</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>muted / surface</td><td class="mono">4.76</td><td><span class="ratio g-aa">AA</span></td></tr>
+      <tr><td>mint / bg</td><td class="mono">11.15</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>onMint / mint</td><td class="mono">9.43</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>amber / surface</td><td class="mono">9.57</td><td><span class="ratio g-aaa">AAA</span></td></tr>
+      <tr><td>red / surface</td><td class="mono">6.31</td><td><span class="ratio g-aa">AA</span></td></tr>
+      <tr><td>muted / surface2</td><td class="mono">4.32</td><td><span class="ratio g-warn">大字达标</span></td></tr>
+      <tr><td>skipped chip</td><td class="mono">4.10</td><td><span class="ratio g-warn">大字达标</span></td></tr>
+      <tr><td>白字 / red 角标</td><td class="mono">2.78</td><td><span class="ratio g-fail">不达标</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note"><b>待修三项</b>　① 导航红角标白字（2.78）：改用深色字或加深红底。② <span class="mono">muted/surface2</span>（4.32）与 skipped chip（4.10）：仅大字达标，建议将 <span class="mono">muted</span> 提亮至 #8B9AAE。均已记录为规范待办，不阻塞当前发布。</div>
+</section>
+
+<footer>
+  <span>记得吃药 · 设计系统 v1.0 · 对应 App v2.2</span>
+  <span>UI Designer · 2026-12-09</span>
+</footer>
+
+</div>
+</body>
+</html>
