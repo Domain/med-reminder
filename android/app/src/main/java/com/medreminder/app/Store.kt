@@ -56,6 +56,17 @@ data class DoseLog(
     var note: String = ""
 )
 
+/** 一次去医院开药的记录 */
+data class RxVisit(
+    var id: String = "",
+    var date: String = "",              // yyyy-MM-dd
+    var hospital: String = "",
+    var note: String = "",
+    var createdAt: Long = System.currentTimeMillis()
+) {
+    fun atDate(): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
+}
+
 /** 由排程算出来的一次"应服剂次" */
 data class Dose(val med: Med, val date: LocalDate, val time: LocalTime) {
     val key: String get() = "${med.id}|$date|${time.format(Store.TF)}"
@@ -89,6 +100,15 @@ object Store {
     val meds = mutableListOf<Med>()
     val logs = mutableListOf<DoseLog>()
     val snoozes = mutableMapOf<String, Long>()
+    /** 去医院开药的历史，按日期倒序由 sortedVisits() 提供 */
+    val visits = mutableListOf<RxVisit>()
+
+    /** 医院要求的最短开药间隔（天）。距上次开药达到此天数即视为"可以去开药了" */
+    var rxIntervalDays = 28
+    /** 到期时是否发一次通知提醒去开药 */
+    var rxReminder = true
+    /** 到期提醒是否已就最近一次开药发出过（避免同一周期重复提醒），存的是 visit.id */
+    var rxDueNotifiedFor = ""
 
     var nagMin = 5
     var escalate = true
@@ -139,6 +159,10 @@ object Store {
         root.put("meds", JSONArray().also { arr -> meds.forEach { arr.put(medJson(it)) } })
         root.put("logs", JSONArray().also { arr -> logs.forEach { arr.put(logJson(it)) } })
         root.put("snoozes", JSONObject().also { o -> snoozes.forEach { (k, v) -> o.put(k, v) } })
+        root.put("visits", JSONArray().also { arr -> visits.forEach { arr.put(visitJson(it)) } })
+        root.put("rxIntervalDays", rxIntervalDays)
+        root.put("rxReminder", rxReminder)
+        root.put("rxDueNotifiedFor", rxDueNotifiedFor)
         root.put("nagMin", nagMin)
         root.put("escalate", escalate)
         root.put("sound", sound)
@@ -172,6 +196,11 @@ object Store {
         put("status", l.status); put("amount", l.amount); put("source", l.source); put("note", l.note)
     }
 
+    private fun visitJson(v: RxVisit) = JSONObject().apply {
+        put("id", v.id); put("date", v.date); put("hospital", v.hospital)
+        put("note", v.note); put("createdAt", v.createdAt)
+    }
+
     private fun load() {
         val raw = prefs.getString("data", null)
         if (raw == null) { seed(); save(); return }
@@ -182,7 +211,7 @@ object Store {
                 .putString(KEY_BROKEN, raw)
                 .putLong(KEY_BROKEN_AT, System.currentTimeMillis())
                 .apply()
-            meds.clear(); logs.clear(); snoozes.clear(); seed(); save()
+            meds.clear(); logs.clear(); snoozes.clear(); visits.clear(); seed(); save()
         }
     }
 
@@ -191,9 +220,10 @@ object Store {
         root: JSONObject,
         intoMed: MutableList<Med> = meds,
         intoLog: MutableList<DoseLog> = logs,
-        intoSnooze: MutableMap<String, Long> = snoozes
+        intoSnooze: MutableMap<String, Long> = snoozes,
+        intoVisit: MutableList<RxVisit> = visits
     ) {
-        intoMed.clear(); intoLog.clear(); intoSnooze.clear()
+        intoMed.clear(); intoLog.clear(); intoSnooze.clear(); intoVisit.clear()
 
         val ma = root.optJSONArray("meds") ?: JSONArray()
         for (i in 0 until ma.length()) {
@@ -235,6 +265,16 @@ object Store {
             o.keys().forEach { k -> intoSnooze[k] = o.optLong(k) }
         }
 
+        val va = root.optJSONArray("visits") ?: JSONArray()
+        for (i in 0 until va.length()) {
+            val o = va.getJSONObject(i)
+            intoVisit.add(RxVisit(
+                id = o.optString("id"), date = o.optString("date"),
+                hospital = o.optString("hospital"), note = o.optString("note"),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            ))
+        }
+
         // 设置：新格式嵌在 settings 里，旧格式平铺在根节点，两种都认
         val st = root.optJSONObject("settings") ?: root
         nagMin = st.optInt("nagMin", nagMin)
@@ -250,6 +290,14 @@ object Store {
         theme = st.optString("theme", theme).let { v ->
             if (v in listOf("system", "dark", "light")) v else "system"
         }
+        // 开药间隔：优先 settings，其次根节点，最后默认值；限制合理范围
+        val interval = if (st.has("rxIntervalDays")) st.optInt("rxIntervalDays", rxIntervalDays)
+                       else root.optInt("rxIntervalDays", rxIntervalDays)
+        rxIntervalDays = interval.coerceIn(1, 365)
+        rxReminder = if (st.has("rxReminder")) st.optBoolean("rxReminder", rxReminder)
+                     else root.optBoolean("rxReminder", rxReminder)
+        rxDueNotifiedFor = if (st.has("rxDueNotifiedFor")) st.optString("rxDueNotifiedFor", rxDueNotifiedFor)
+                           else root.optString("rxDueNotifiedFor", rxDueNotifiedFor)
     }
 
     /* ---------------- 备份 / 恢复 ---------------- */
@@ -263,11 +311,14 @@ object Store {
         root.put("meds", JSONArray().also { arr -> meds.forEach { arr.put(medJson(it)) } })
         root.put("logs", JSONArray().also { arr -> logs.forEach { arr.put(logJson(it)) } })
         root.put("snoozes", JSONObject().also { o -> snoozes.forEach { (k, v) -> o.put(k, v) } })
+        root.put("visits", JSONArray().also { arr -> visits.forEach { arr.put(visitJson(it)) } })
         root.put("settings", JSONObject().apply {
             put("nagMin", nagMin); put("escalate", escalate)
             put("sound", sound); put("vibrate", vibrate); put("quiet", quiet)
             put("quietStart", quietStart); put("quietEnd", quietEnd); put("catchupHours", catchupHours)
             put("hideName", hideName); put("autoUpdate", autoUpdate); put("theme", theme)
+            put("rxIntervalDays", rxIntervalDays); put("rxReminder", rxReminder)
+            put("rxDueNotifiedFor", rxDueNotifiedFor)
         })
         return root.toString(2)
     }
@@ -285,13 +336,20 @@ object Store {
         val tm = mutableListOf<Med>()
         val tl = mutableListOf<DoseLog>()
         val ts = mutableMapOf<String, Long>()
-        applyState(root, tm, tl, ts)
+        val tv = mutableListOf<RxVisit>()
+        val oldInterval = rxIntervalDays
+        val oldReminder = rxReminder
+        val oldNotified = rxDueNotifiedFor
+        applyState(root, tm, tl, ts, tv)
         if (tm.isEmpty() && tl.isEmpty()) {
+            rxIntervalDays = oldInterval; rxReminder = oldReminder
+            rxDueNotifiedFor = oldNotified   // 原子回滚
             throw IllegalArgumentException("备份里没有药品或记录")
         }
         meds.clear(); meds.addAll(tm)
         logs.clear(); logs.addAll(tl)
         snoozes.clear(); snoozes.putAll(ts)
+        visits.clear(); visits.addAll(tv)
         save()
         return meds.count { !it.archived } to logs.size
     }
@@ -312,9 +370,9 @@ object Store {
         return root.toString(2)
     }
 
-    fun resetDemo() { meds.clear(); logs.clear(); snoozes.clear(); seed(); save() }
+    fun resetDemo() { meds.clear(); logs.clear(); snoozes.clear(); visits.clear(); seed(); save() }
 
-    fun clearAll() { meds.clear(); logs.clear(); snoozes.clear(); save() }
+    fun clearAll() { meds.clear(); logs.clear(); snoozes.clear(); visits.clear(); save() }
 
     /* ---------------- 演示数据 ---------------- */
 
@@ -704,6 +762,59 @@ object Store {
                 java.time.Instant.ofEpochMilli(it.takenAt).atZone(ZoneId.systemDefault()).toLocalDate() == today
             }
             .maxByOrNull { it.takenAt }
+    }
+
+    /* ---------------- 开药记录 ---------------- */
+
+    /** 按日期倒序的开药历史（同一天多条时按创建时间倒序） */
+    fun sortedVisits(): List<RxVisit> = visits.sortedWith(
+        compareByDescending<RxVisit> { it.atDate() ?: LocalDate.MIN }
+            .thenByDescending { it.createdAt }
+    )
+
+    fun lastVisit(): RxVisit? = sortedVisits().firstOrNull()
+
+    /** 距上次开药的天数；没有记录返回 null。未来日期按 0 天算 */
+    fun daysSinceLastVisit(today: LocalDate = LocalDate.now()): Long? {
+        val d = lastVisit()?.atDate() ?: return null
+        val days = Duration.between(d.atStartOfDay(), today.atStartOfDay()).toDays()
+        return max(0L, days)
+    }
+
+    /** 距上次开药是否已达到最短间隔（可去开药了） */
+    fun rxDue(today: LocalDate = LocalDate.now()): Boolean {
+        val days = daysSinceLastVisit(today) ?: return false
+        return days >= rxIntervalDays
+    }
+
+    /** 距离可以去开药还有几天；已到期或没记录返回 0 */
+    fun daysUntilDue(today: LocalDate = LocalDate.now()): Long {
+        val days = daysSinceLastVisit(today) ?: return 0L
+        return max(0L, rxIntervalDays.toLong() - days)
+    }
+
+    /** 新增或更新一次开药记录；返回保存后的对象 */
+    fun upsertVisit(v: RxVisit): RxVisit {
+        if (v.date.isEmpty()) v.date = LocalDate.now().toString()
+        if (v.id.isEmpty()) v.id = "rx" + UUID.randomUUID().toString().take(8)
+        val idx = visits.indexOfFirst { it.id == v.id }
+        if (idx >= 0) visits[idx] = v else visits.add(v)
+        // 新增/修改开药日期后，允许就新周期再次提醒
+        rxDueNotifiedFor = ""
+        save()
+        return v
+    }
+
+    fun deleteVisit(id: String) {
+        visits.removeAll { it.id == id }
+        if (rxDueNotifiedFor == id) rxDueNotifiedFor = ""
+        save()
+    }
+
+    fun setRxInterval(days: Int) {
+        rxIntervalDays = days.coerceIn(1, 365)
+        rxDueNotifiedFor = ""   // 间隔变了，重新允许提醒
+        save()
     }
 
     fun round1(v: Double): Double = (v * 10).roundToInt() / 10.0

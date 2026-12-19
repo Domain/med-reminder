@@ -77,6 +77,7 @@ class MainActivity : Activity() {
             window.decorView.systemUiVisibility =
                 if (C.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         }
+        intent.getStringExtra("tab")?.let { if (it in listOf("today", "meds", "logs", "shop", "settings")) tab = it }
         buildRoot()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -315,6 +316,9 @@ class MainActivity : Activity() {
         })
         lastCard.addView(lr)
         content.addView(lastCard, lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
+
+        /* 开药周期卡：距上次开药天数 / 是否到期 */
+        content.addView(rxStatusCard(compact = true), lp(MATCH, WRAP, 0f, 0, 10, 0, 0))
 
         /* 待确认高亮卡 */
         if (pending.isNotEmpty()) {
@@ -992,6 +996,11 @@ class MainActivity : Activity() {
         val list = Store.purchaseList()
         header("库存与效期预警", "购药提醒", "及时补货，别断药")
 
+        /* 开药周期 + 历史（独立于库存预警，始终显示） */
+        content.addView(rxStatusCard(compact = false), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        rxHistory()
+
+        sectionTitle("库存与效期", "按用法估算可服用天数")
         if (list.isEmpty()) {
             content.addView(emptyBox("暂时不用买药", "库存充足、效期正常。用完或快过期时会出现在这里。"))
             return
@@ -1059,6 +1068,185 @@ class MainActivity : Activity() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("购药清单", sb.toString()))
         toast("购物清单已复制")
+    }
+
+    /* ======================= 开药记录 ======================= */
+
+    /**
+     * 开药周期状态卡。compact=true 用于今天页（紧凑，只显示状态+记录按钮）；
+     * compact=false 用于购药页（额外显示历史提示）。
+     */
+    private fun rxStatusCard(compact: Boolean = false): View {
+        val days = Store.daysSinceLastVisit()
+        val due = Store.rxDue()
+        val last = Store.lastVisit()
+        val cardBg = when {
+            last == null -> C.surface
+            due -> C.amberDim
+            else -> C.surface
+        }
+        val stroke = if (due && last != null) shade(C.amber, 80) else C.line
+        val c = card(16, cardBg, stroke).apply { setPadding(dp(15), dp(14), dp(15), dp(14)) }
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(View(this).apply {
+            background = roundBg(if (due && last != null) C.amber else C.mint, 999)
+        }, lp(dp(9), dp(9)))
+        top.addView(tv("开药周期", 13.5f, C.text, true), lp(0, WRAP, 1f, 9, 0, 0, 0))
+        if (last != null && due) {
+            top.addView(pill("可以去开药了", C.amber, shade(C.amber, 34)))
+        }
+        c.addView(top)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(0, dp(10), 0, 0)
+        }
+        if (days == null) {
+            row.addView(tv("还没记录", 18f, C.text, true))
+            row.addView(tv("上次去医院开药的时间", 11.5f, C.muted), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        } else {
+            val numColor = if (due) C.amber else C.text
+            row.addView(tv("$days", 34f, numColor, true))
+            row.addView(tv("天没开药", 13f, C.text2), lp(WRAP, WRAP, 0f, 0, 0, 4, 0))
+            val hint = if (due)
+                "已达最短间隔 ${Store.rxIntervalDays} 天，可安排复诊开药"
+            else
+                "还需 ${Store.daysUntilDue()} 天（最短间隔 ${Store.rxIntervalDays} 天）"
+            row.addView(tv(hint, 11.5f, if (due) C.amber else C.muted), lp(0, WRAP, 1f, 10, 0, 0, 0))
+        }
+        c.addView(row)
+
+        val sub = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(9), 0, 0)
+        }
+        val lastTxt = if (last != null) {
+            val where = if (last.hospital.isNotEmpty()) " · ${last.hospital}" else ""
+            "上次 ${last.date}$where"
+        } else "记录后可自动算间隔、到期提醒"
+        sub.addView(tv(lastTxt, 11.5f, C.muted).apply { maxLines = 1 }, lp(0, WRAP, 1f, 0, 0, 8, 0))
+        sub.addView(actionBtn("记录开药", if (due && last != null) C.onMint else C.mint,
+            if (due && last != null) C.amber else C.mintDim).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener { rxVisitDialog(null) }
+        })
+        c.addView(sub)
+
+        if (!compact) {
+            val n = Store.visits.size
+            if (n > 0) {
+                c.addView(tv("共 $n 次开药记录，可在下方查看或编辑", 11f, C.muted), lp(WRAP, WRAP, 0f, 0, 10, 0, 0))
+            }
+        }
+        return c
+    }
+
+    /** 新增 / 编辑一次开药记录 */
+    private fun rxVisitDialog(existing: com.medreminder.app.RxVisit?) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        var date = existing?.atDate() ?: LocalDate.now()
+        val dateTv = tv("${date.monthValue}月${date.dayOfMonth}日", 14f, C.mint, true).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundBg(C.surface2, 8, C.line)
+            isClickable = true
+            setOnClickListener {
+                DatePickerDialog(this@MainActivity, { _, y, mo, d ->
+                    date = LocalDate.of(y, mo + 1, d)
+                    text = "${date.monthValue}月${date.dayOfMonth}日"
+                }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }
+        }
+        box.addView(tv("开药日期", 11.5f, C.muted))
+        box.addView(dateTv, lp(MATCH, WRAP, 0f, 0, 6, 0, 10))
+        box.addView(tv("医院 / 科室（可选）", 11.5f, C.muted))
+        val hospital = EditText(this).apply {
+            hint = "例如：市一院 内科"
+            setText(existing?.hospital ?: "")
+            setTextColor(C.text)
+            setHintTextColor(C.muted)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(C.mint)
+        }
+        box.addView(hospital, lp(MATCH, WRAP, 0f, 0, 6, 0, 10))
+        box.addView(tv("备注（可选）", 11.5f, C.muted))
+        val note = EditText(this).apply {
+            hint = "例如：开了 28 天的量"
+            setText(existing?.note ?: "")
+            setTextColor(C.text)
+            setHintTextColor(C.muted)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(C.mint)
+        }
+        box.addView(note, lp(MATCH, WRAP, 0f, 0, 6, 0, 4))
+
+        val b = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "记录开药" else "编辑开药记录")
+            .setView(box)
+            .setPositiveButton("保存", null)
+            .setNegativeButton("取消", null)
+        if (existing != null) b.setNeutralButton("删除", null)
+        val dlg = b.create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val v = existing ?: com.medreminder.app.RxVisit()
+            v.date = date.toString()
+            v.hospital = hospital.text.toString().trim()
+            v.note = note.text.toString().trim()
+            Store.upsertVisit(v)
+            dlg.dismiss()
+            toast("已记录开药")
+            afterChange()
+        }
+        if (existing != null) {
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("删除这次开药记录？")
+                    .setPositiveButton("删除") { _, _ ->
+                        Store.deleteVisit(existing.id); dlg.dismiss(); toast("已删除"); afterChange()
+                    }
+                    .setNegativeButton("取消", null).show()
+            }
+        }
+    }
+
+    /** 购药页：开药历史列表 */
+    private fun rxHistory() {
+        val visits = Store.sortedVisits()
+        sectionTitle("开药历史", "${visits.size} 次")
+        if (visits.isEmpty()) {
+            content.addView(emptyBox("还没有开药记录", "点上方「记录开药」添加，之后会自动算间隔"))
+            return
+        }
+        visits.forEach { v ->
+            val c = card(13).apply {
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                isClickable = true
+                setOnClickListener { rxVisitDialog(v) }
+            }
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val d = v.atDate()
+            r.addView(tv(d?.let { "${it.monthValue}月${it.dayOfMonth}日" } ?: v.date, 14f, C.text, true))
+            val detail = buildString {
+                if (v.hospital.isNotEmpty()) append(v.hospital)
+                if (v.note.isNotEmpty()) { if (isNotEmpty()) append(" · "); append(v.note) }
+            }
+            if (detail.isNotEmpty()) {
+                r.addView(tv(detail, 11.5f, C.text2).apply { maxLines = 1 }, lp(0, WRAP, 1f, 10, 0, 8, 0))
+            }
+            c.addView(r)
+            content.addView(c, lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+        }
     }
 
     /* ======================= 设置 ======================= */
@@ -1168,6 +1356,26 @@ class MainActivity : Activity() {
             }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
         }
         g.addView(seg2)
+
+        /* 开药周期设置 */
+        g = group("开药周期")
+        row2(g, "最短开药间隔", "距上次开药达到这个天数就提示可以去开药", null, first = true)
+        val rxSeg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(12)) }
+        listOf(14, 28, 30, 42, 90).forEach { n ->
+            val on = Store.rxIntervalDays == n
+            rxSeg.addView(actionBtn("$n 天", if (on) C.onMint else C.muted,
+                if (on) C.mint else C.surface2, size = 11.5f).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { Store.setRxInterval(n); afterChange() }
+            }, lp(0, WRAP, 1f, 0, 0, 6, 0))
+        }
+        g.addView(rxSeg)
+        switchRow(g, "到期提醒", "达到间隔时发一次通知提醒去开药", Store.rxReminder) {
+            Store.rxReminder = it; Store.save(); afterChange()
+        }
+        val rxRow = row2(g, "查看开药记录", "新增和编辑每次去医院开药的时间", null)
+        rxRow.isClickable = true
+        rxRow.setOnClickListener { tab = "shop"; render(); scroller.scrollTo(0, 0) }
 
         g = group("隐私")
         switchRow(

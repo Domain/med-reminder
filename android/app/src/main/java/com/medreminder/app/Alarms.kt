@@ -263,6 +263,31 @@ object Notifier {
             .build()
         runCatching { nm.notify(2001, b) }
     }
+
+    /** 开药间隔到期提示：点击直达购药页的开药记录 */
+    fun showRxDue(ctx: Context, days: Int) {
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val pi = PendingIntent.getActivity(
+            ctx, 92,
+            Intent(ctx, MainActivity::class.java)
+                .putExtra("tab", "shop")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val b = Notification.Builder(ctx, "med_info")
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("可以去开药了")
+            .setContentText("距上次开药已 $days 天，达到最短间隔，可安排复诊")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(2002, b) }
+    }
+
+    fun cancelRxDue(ctx: Context) {
+        runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(2002) }
+    }
 }
 
 /** 精确闹钟调度：到点闹钟 + 未确认时的重复提醒链（含推迟到期） */
@@ -270,9 +295,11 @@ object Alarms {
 
     const val ACTION_DOSE = "com.medreminder.action.DOSE_ALARM"
     const val ACTION_NAG = "com.medreminder.action.NAG_ALARM"
+    const val ACTION_RX_DUE = "com.medreminder.action.RX_DUE"
     private const val REQ_DOSE = 100
     private const val REQ_NAG = 101
     private const val REQ_NAG_BACKUP = 102
+    private const val REQ_RX_DUE = 103
     private const val META = "nag_meta"
 
     fun canExact(ctx: Context): Boolean {
@@ -347,6 +374,27 @@ object Alarms {
         return listOfNotNull(doseAt, nextNagAtMs(ctx, nowMs)).minOrNull()
     }
 
+    /* ---------------- 开药到期提醒 ---------------- */
+
+    /** 开药到期的绝对时刻：上次开药日期 + 间隔天数，当天 09:00。没有记录返回 null */
+    fun rxDueAtMs(): Long? {
+        val last = Store.lastVisit()?.atDate() ?: return null
+        val at = last.plusDays(Store.rxIntervalDays.toLong()).atTime(9, 0)
+        return at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+
+    /** 到点或打开 App 时调用：若已到期且本周期没提醒过，发一次通知并记账 */
+    fun checkRxDue(ctx: Context) {
+        if (!Store.rxReminder) return
+        val last = Store.lastVisit() ?: return
+        if (!Store.rxDue()) return
+        if (Store.rxDueNotifiedFor == last.id) return
+        val days = Store.daysSinceLastVisit() ?: return
+        Notifier.showRxDue(ctx, days.toInt())
+        Store.rxDueNotifiedFor = last.id
+        Store.save()
+    }
+
     /* ---------------- 排程 ---------------- */
 
     private fun setWake(ctx: Context, action: String, req: Int, triggerMs: Long) {
@@ -387,6 +435,18 @@ object Alarms {
             setWake(ctx, ACTION_NAG, REQ_NAG, nagAt)
             // 兜底：90 秒后再醒一次，主闹钟若被系统丢掉还有这一跳接上（幂等，不会重复打扰）
             setWake(ctx, ACTION_NAG, REQ_NAG_BACKUP, nagAt + 90_000L)
+        }
+
+        // 开药到期提醒：一次性闹钟，到点响；已到期但没提醒过则立即补一次
+        val rxAt = if (Store.rxReminder) rxDueAtMs() else null
+        if (rxAt == null || !Store.rxReminder) {
+            runCatching {
+                ctx.getSystemService(AlarmManager::class.java)?.cancel(pending(ctx, ACTION_RX_DUE, REQ_RX_DUE))
+            }
+        } else if (rxAt <= nowMs) {
+            checkRxDue(ctx)
+        } else {
+            setWake(ctx, ACTION_RX_DUE, REQ_RX_DUE, rxAt)
         }
     }
 
@@ -436,6 +496,7 @@ object Alarms {
             val first = pending.first()
             if (lastNagAt(ctx, first.key) <= 0L) markNagged(ctx, first.key)
         }
+        checkRxDue(ctx)
         scheduleWake(ctx)
     }
 }
@@ -445,6 +506,12 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Store.init(ctx)
         Store.pruneSnoozes()
+        // 开药到期提醒是独立的一跳，与吃药剂次无关，先处理
+        if (intent.action == Alarms.ACTION_RX_DUE) {
+            Alarms.checkRxDue(ctx)
+            Alarms.scheduleWake(ctx)
+            return
+        }
         val pending = Store.pendingDoses(LocalDateTime.now())
         if (pending.isEmpty()) {
             Notifier.cancel(ctx)
