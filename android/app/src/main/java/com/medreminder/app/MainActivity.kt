@@ -270,6 +270,24 @@ class MainActivity : Activity() {
         } else if (st.total > 0) "今天的用药计划已全部处理" else "还没有添加药品"
         foot.addView(tv(nextTxt, 11f, C.text2).apply { maxLines = 1 }, lp(0, WRAP, 1f, 0, 6, 0, 0))
         info.addView(foot)
+
+        // 唯一主行动号召：今日未确认的剂次一键打卡。
+        // 放在进度卡内、页面最显眼处，彻底解决"想记录却找不到点哪里"。
+        val openDoses = doses.filter { Store.logFor(it.key) == null }
+        val cta = if (openDoses.isEmpty()) {
+            blockBtn("✓ 今日已全部记录", C.mint, Color.TRANSPARENT, C.mint, size = 13f).apply { isClickable = false }
+        } else {
+            val label = if (openDoses.size == 1)
+                "✓ 我已吃了 · ${openDoses[0].med.name}"
+            else
+                "✓ 我已吃了 · ${openDoses.size} 剂待确认"
+            blockBtn(label, C.onMint, C.mint, size = 13f).apply {
+                setOnClickListener { confirmOpenDoses(openDoses) }
+            }
+        }
+        cta.setPadding(dp(12), dp(11), dp(12), dp(11))
+        info.addView(cta, lp(MATCH, WRAP, 0f, 0, 12, 0, 0))
+
         hr.addView(info, lp(0, WRAP, 1f, 15, 0, 0, 0))
         hero.addView(hr)
         content.addView(hero, lp(MATCH, WRAP, 0f, 0, 0, 0, 0))
@@ -381,7 +399,7 @@ class MainActivity : Activity() {
         tip.addView(tv("为什么关掉通知还会响？", 13f, C.text, true))
         tip.addView(
             tv(
-                "未确认的剂次不会消失：每 ${Store.nagMin} 分钟再提醒一次，超时越久越频繁。点「已吃了」才会停。",
+                "未确认的剂次不会消失：每 ${Store.nagMin} 分钟再提醒一次，超时越久越频繁。在上方进度卡或下方计划里点「✓ 已吃了」即可记录。",
                 12.5f, C.muted
             ), lp(MATCH, WRAP, 0f, 0, 6, 0, 0)
         )
@@ -503,28 +521,60 @@ class MainActivity : Activity() {
                 11f, C.muted
             ), lp(WRAP, WRAP, 0f, 0, 3, 0, 0)
         )
-        if (status == "missed" || status == "skipped" || status == "taken") {
-            val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            if (status == "missed" || status == "skipped") {
+        // 操作区：任何状态都要有明确入口。待办/推迟/待服 → 主操作「已吃了」；
+        // 漏服/跳过 → 「补记」；已记录 → 「撤销」。绝不让用户找不到该点哪里。
+        val acts = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(9), 0, 0)
+        }
+        when (status) {
+            "taken" -> {
+                if (log != null) {
+                    acts.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+                        setPadding(dp(11), dp(5), dp(11), dp(5))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener {
+                            Store.undoLog(log.id); toast("已撤销"); afterChange()
+                        }
+                    }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+                }
+            }
+            "missed", "skipped" -> {
                 acts.addView(actionBtn("补记", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
                     setPadding(dp(11), dp(5), dp(11), dp(5))
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setOnClickListener { quickLogDialog(dose.med.id) }
                 }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+                if (log != null) {
+                    acts.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
+                        setPadding(dp(11), dp(5), dp(11), dp(5))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener {
+                            Store.undoLog(log.id); toast("已撤销"); afterChange()
+                        }
+                    }, lp(WRAP, WRAP, 0f, 8, 8, 0, 0))
+                }
             }
-            if (log != null) {
-                acts.addView(actionBtn("撤销", C.red, Color.TRANSPARENT, shade(C.red, 60)).apply {
-                    setPadding(dp(11), dp(5), dp(11), dp(5))
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setOnClickListener {
-                        Store.undoLog(log.id)
-                        toast("已撤销")
-                        afterChange()
-                    }
-                }, lp(WRAP, WRAP, 0f, 8, 8, 0, 0))
+            else -> { // pending / snoozed / upcoming：待办，主操作永远是「已吃了」
+                acts.addView(blockBtn("✓ 已吃了", C.onMint, C.mint, size = 12f).apply {
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setOnClickListener { takeDose(dose.key) }
+                }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+                if (status == "pending" || status == "snoozed") {
+                    acts.addView(actionBtn("推迟", C.text2, Color.TRANSPARENT, C.lineStrong).apply {
+                        setPadding(dp(11), dp(6), dp(11), dp(6))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener { snoozeDialog(dose.key) }
+                    }, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+                    acts.addView(actionBtn("跳过", shade(C.red, 220), Color.TRANSPARENT, shade(C.red, 70)).apply {
+                        setPadding(dp(11), dp(6), dp(11), dp(6))
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setOnClickListener { skipDialog(dose.key) }
+                    }, lp(WRAP, WRAP, 0f, 8, 0, 0, 0))
+                }
             }
-            body.addView(acts)
         }
+        body.addView(acts)
         row.addView(body, lp(0, WRAP, 1f))
         return row
     }
@@ -1498,6 +1548,20 @@ class MainActivity : Activity() {
     }
 
     /* ======================= 交互 ======================= */
+
+    /** 进度卡主按钮：一剂直接打卡；多剂弹出列表让用户选，避免误记。 */
+    private fun confirmOpenDoses(doses: List<Dose>) {
+        if (doses.isEmpty()) return
+        if (doses.size == 1) { takeDose(doses[0].key); return }
+        val labels = doses.map {
+            "${it.time.format(Store.TF)}  ${it.med.name}  ${Store.fmtStock(it.med.doseAmount)}${it.med.doseUnit}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("记录了哪一剂？")
+            .setItems(labels) { _, i -> takeDose(doses[i].key) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
 
     private fun takeDose(key: String) {
         val dose = Store.doseByKey(key) ?: return
