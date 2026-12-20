@@ -38,16 +38,35 @@ jobs:
       - name: Install platform 34 and build-tools
         run: |
           set -euo pipefail
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}" ]; then
+            export ANDROID_HOME="$HOME/android-sdk"
+          fi
           echo "ANDROID_HOME=$ANDROID_HOME"
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)"
+            SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found, downloading Android command-line tools..."
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            rm -rf /tmp/cmdline-tools-unzip && mkdir -p /tmp/cmdline-tools-unzip
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unzip
+            else
+              (cd /tmp/cmdline-tools-unzip && "${JAVA_HOME:-/usr/lib/jvm/default-java}/bin/jar" xf /tmp/cmdline-tools.zip)
+            fi
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+            mv /tmp/cmdline-tools-unzip/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           fi
           echo "using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Set up Gradle (with cache)
+        if: contains(github.server_url, 'github.com')
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
@@ -63,7 +82,8 @@ jobs:
         run: |
           set -euo pipefail
           SRC=android/app/build/outputs/apk/debug/app-debug.apk
-          NAME="med-reminder-${GITHUB_REF_NAME//\//-}.apk"
+          REF="${{ github.ref }}"
+          NAME="med-reminder-${REF##*/}.apk"
           cp "$SRC" "$NAME"
           echo "path=$NAME" >> "$GITHUB_OUTPUT"
           ls -lh "$NAME"
@@ -76,9 +96,46 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach APK to release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach APK to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') && contains(github.server_url, 'github.com')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.apk.outputs.path }}
           generate_release_notes: true
+
+      - name: Publish release to Gitea
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.server_url, 'github.com')
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN || secrets.GITEA_TOKEN }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APK="${{ steps.apk.outputs.path }}"
+          REF="${{ github.ref }}"
+          TAG="${REF#refs/tags/}"
+          NAME="med-reminder-${TAG}.apk"
+          API="${SERVER%/}/api/v1/repos/${REPO}"
+          AUTH="Authorization: token ${TOKEN}"
+
+          get_id() { python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))"; }
+
+          CODE=$(curl -sS -o release.json -w '%{http_code}' -H "$AUTH" "$API/releases/tags/$TAG") || CODE=000
+          if [ "$CODE" = "200" ]; then
+            RID=$(get_id < release.json)
+          else
+            BODY=$(python3 -c "import json,sys; print(json.dumps({'tag_name': sys.argv[1], 'name': sys.argv[1], 'body': sys.argv[2]}))" \
+              "$TAG" "CI 自动构建的 Debug APK，与旧版同签名，可直接覆盖安装。")
+            curl -sSf -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" "$API/releases" -o release.json
+            RID=$(get_id < release.json)
+          fi
+
+          # 同名附件先删再传，重跑保持幂等
+          curl -sS -H "$AUTH" "$API/releases/$RID/assets" -o assets.json || echo '[]' > assets.json
+          for AID in $(python3 -c "import json,sys; print(' '.join(str(a['id']) for a in json.load(open('assets.json')) if a.get('name') == sys.argv[1]))" "$NAME"); do
+            curl -sS -X DELETE -H "$AUTH" "$API/releases/$RID/assets/$AID" > /dev/null || true
+          done
+
+          curl -sSf -X POST -H "$AUTH" -F "attachment=@${APK};filename=${NAME}" "$API/releases/$RID/assets?name=${NAME}" -o /dev/null
+          echo "已发布 ${TAG}：${SERVER%/}/${REPO}/releases/tag/${TAG}"

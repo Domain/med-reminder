@@ -14,7 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 自更新：查 GitHub Releases → 下载 APK → 交给系统安装器。
+ * 自更新：查 Release（优先自建 Gitea，局域网不可达时回退 GitHub）→ 下载 APK → 交给系统安装器。
  *
  * 只用 framework 的 HttpURLConnection，不引第三方网络库；
  * 所有对外回调都切回主线程，调用方可以直接动 UI。
@@ -22,7 +22,13 @@ import java.net.URL
 object Updater {
 
     const val REPO = "Domain/med-reminder"
-    private const val API = "https://api.github.com/repos/$REPO/releases/latest"
+
+    /** 自建 Gitea 上游地址；同一局域网内优先从这里检查更新 */
+    const val GITEA_BASE = "http://192.168.31.77:3333"
+    private const val GITEA_API = "$GITEA_BASE/api/v1/repos/$REPO/releases/latest"
+
+    /** 公网兜底：不在局域网、或 Gitea 还没发版时回到 GitHub Releases */
+    private const val GITHUB_API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val UA = "Med-Reminder-Android"
 
     private const val PREF = "update"
@@ -66,38 +72,49 @@ object Updater {
             .putLong(KEY_LAST, System.currentTimeMillis()).apply()
     }
 
-    /** 拉最新 Release；回调在主线程 */
+    /** 拉最新 Release；回调在主线程。先查局域网 Gitea，失败再回退 GitHub */
     fun check(ctx: Context, cb: (Result) -> Unit) {
         Thread {
-            var out = Result(null, "未知错误")
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(API).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12_000
-                    readTimeout = 15_000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", UA)
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                }
-                val code = conn.responseCode
-                out = when {
-                    // 未认证的 GitHub API 每小时 60 次，超了就 403
-                    code == 403 -> Result(null, "GitHub 访问太频繁，请稍后再试")
-                    code == 404 -> Result(null, "仓库或 Release 不存在")
-                    code != 200 -> Result(null, "GitHub 返回 HTTP $code")
-                    else -> parse(conn.inputStream.bufferedReader().use { it.readText() })
-                }
-            } catch (e: Exception) {
-                out = Result(null, e.message?.takeIf { it.isNotBlank() } ?: "网络不可用")
-            } finally {
-                runCatching { conn?.disconnect() }
+            var out = request(GITEA_API, GITEA_BASE, 4_000, 8_000)
+            if (!out.ok) {
+                val gh = request(GITHUB_API, null, 12_000, 15_000)
+                out = if (gh.ok) gh
+                      else Result(null, "连不上更新服务器（局域网：${out.error}；GitHub：${gh.error}）")
             }
             val r = out
             main.post { cb(r) }
         }.start()
     }
 
-    private fun parse(body: String): Result {
+    /**
+     * 请求一个 releases/latest 接口。
+     * @param base 非空时把附件下载地址的 host 改写成这个地址（Gitea 的 ROOT_URL 可能配置成别的 IP）
+     */
+    private fun request(api: String, base: String?, connectMs: Int, readMs: Int): Result {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(api).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectMs
+                readTimeout = readMs
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            when {
+                code == 403 -> Result(null, "访问太频繁，请稍后再试")
+                code == 404 -> Result(null, "还没有发布版本")
+                code != 200 -> Result(null, "返回 HTTP $code")
+                else -> parse(conn.inputStream.bufferedReader().use { it.readText() }, base)
+            }
+        } catch (e: Exception) {
+            Result(null, "网络不可用")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun parse(body: String, base: String?): Result {
         val o = runCatching { JSONObject(body) }.getOrNull()
             ?: return Result(null, "返回内容不是有效 JSON")
         val tag = o.optString("tag_name", "").trim()
@@ -115,6 +132,7 @@ object Updater {
             }
         }
         if (url.isEmpty()) return Result(null, "这个版本没有 APK 附件")
+        if (base != null) url = rewriteHost(url, base)
 
         return Result(
             Release(
@@ -126,6 +144,17 @@ object Updater {
             ),
             null
         )
+    }
+
+    /** 把下载地址统一改到用户配置的 Gitea 地址，避免被服务端 ROOT_URL 带到不可达的 IP */
+    private fun rewriteHost(url: String, base: String): String {
+        return runCatching {
+            val u = java.net.URI(url)
+            val path = u.rawPath
+            if (path.isNullOrEmpty()) return@runCatching url
+            val query = u.rawQuery?.let { "?$it" } ?: ""
+            base.trimEnd('/') + path + query
+        }.getOrDefault(url)
     }
 
     /* ---------------- 下载 ---------------- */

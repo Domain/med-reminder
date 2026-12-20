@@ -11,6 +11,8 @@
 
 **下载安装**：[Releases · 最新版本](https://github.com/Domain/med-reminder/releases/latest) — 手机浏览器打开，下载最新的 `med-reminder-v*.apk` 直接安装即可。CI 每次构建的包与 Release 附件同一签名，可以互相覆盖升级。
 
+> 自建 Gitea 上游：`http://192.168.31.77:3333/Domain/med-reminder`。App 的自动更新优先从这里的 Release 取包，连不上（不在局域网）时回退 GitHub Releases；推送时两个远程都推即可。
+
 > 仓库里还有一份纯前端的网页原型（根目录 `index.html`），用来在电脑上快速确认交互与视觉，不需要装 APK。
 
 ---
@@ -68,9 +70,9 @@ android/app/src/main/java/com/medreminder/app/
 
 ## 自动更新
 
-不接应用商店，App 自己盯 GitHub Release：
+不接应用商店，App 自己盯 Release（**优先局域网 Gitea，不可达时回退 GitHub**）：
 
-1. 启动 2.5 秒后静默查询 `https://api.github.com/repos/Domain/med-reminder/releases/latest`，6 小时内只查一次（可在「我的 → 关于」关掉）
+1. 启动 2.5 秒后静默查询更新，6 小时内只查一次（可在「我的 → 关于」关掉）。先请求 `http://192.168.31.77:3333/api/v1/repos/Domain/med-reminder/releases/latest`（4 秒超时），失败再请求 `https://api.github.com/repos/Domain/med-reminder/releases/latest`
 2. 按版本号逐段比较（`1.10 > 1.9`，不是字典序），只有更新才弹窗，附 Release 说明与安装包大小
 3. 点「立即更新」从 Release 附件下载，进度条实时显示百分比，下载到应用私有缓存
 4. 下载完成后校验包名与版本号，再交给系统安装器覆盖安装
@@ -81,6 +83,7 @@ android/app/src/main/java/com/medreminder/app/
 - **没引 AndroidX 的 FileProvider**，改用自实现的 `UpdateFileProvider`（只暴露缓存目录里的 `.apk`）把文件交给安装器
 - **不做静默安装**，那需要 root 或系统签名；这里走标准 `ACTION_VIEW` + 系统安装器，用户点一下确认
 - 首次安装更新会跳「安装未知应用」授权页，允许后返回再点一次即可
+- Gitea 走局域网 HTTP，`AndroidManifest.xml` 已开启 `usesCleartextTraffic`；Gitea 返回的附件地址若指向别的 IP，会统一改写到配置的 Gitea 地址
 - 未认证的 GitHub API 每小时限 60 次，超了会提示「访问太频繁」，不影响提醒功能
 
 > 覆盖安装要求签名一致。本项目 Release 里的包统一用仓库内 `keystore/debug.jks` 签名，所以能一路覆盖升级、数据不丢。
@@ -110,17 +113,19 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 用 CI 打包（推荐，不需要本地 Android 环境）
 
-仓库带 GitHub Actions 工作流（`.github/workflows/android.yml`），push 到 `main`、提 PR 或手动触发都会自动编译：
+仓库带 Actions 工作流（`.github/workflows/android.yml`，GitHub 与 Gitea Actions 通用），push 到 `main`、提 PR 或手动触发都会自动编译：
 
-1. 打开 [Actions → Android](https://github.com/Domain/med-reminder/actions/workflows/android.yml)
+1. 打开 Actions 页面（GitHub：`/actions`，Gitea：`/Domain/med-reminder/actions`）
 2. 点进最新一次成功的 run
 3. 页面底部 **Artifacts** → 下载 `med-reminder-debug-apk`（内含 `.apk`，安装前需解压）
 
-打 tag 会自动发 Release 并附上 APK（tag 名建议与 `versionName` 一致）：
+打 tag 会自动发 Release 并附上 APK（tag 名建议与 `versionName` 一致）。GitHub 上用 `softprops/action-gh-release`，Gitea 上则直接调 Gitea API 创建 Release 并上传附件：
 
 ```bash
-git tag -a v1.4 -m "记得吃药 v1.4" && git push origin v1.4
+git tag -a v2.6 -m "记得吃药 v2.6" && git push origin v2.6 && git push gitea v2.6
 ```
+
+> Gitea Actions 需要该实例已注册并在线一个标签为 `ubuntu-latest` 的 `act_runner`（默认标签即可）。
 
 > 产物是 debug 签名，证书固定为仓库内的 `android/keystore/debug.jks`（口令 `android`，**仅供调试**）。本地构建和 CI 共用这一份 key，所以任意两轮构建出来的包都能互相覆盖升级。该 key 与 1.0 / 1.1 版本同源（证书 SHA-256 `912f7cc6…a9945`），因此新包可直接覆盖安装旧版本、保留本地记录。上架应用商店请另外配置 release keystore 与 secrets。
 >

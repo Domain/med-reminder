@@ -1476,13 +1476,13 @@ class MainActivity : Activity() {
         row2(g, "记得吃药", "版本 ${appVersion()} · MIT License", null, first = true)
         row2(g, "作者", "© 2026 Domain", null)
 
-        val updRow = row2(g, "检查更新", "从 GitHub Release 下载新版本", null)
+        val updRow = row2(g, "检查更新", "优先从局域网 Gitea 下载，失败回退 GitHub", null)
         updRow.isClickable = true
         updRow.setOnClickListener { manualCheckUpdate() }
 
         switchRow(
             g, "自动检查更新",
-            "启动时向 GitHub 查询一次，6 小时内不重复请求",
+            "启动时查询一次，6 小时内不重复请求",
             Store.autoUpdate
         ) { Store.autoUpdate = it; Store.save(); afterChange() }
 
@@ -2154,7 +2154,7 @@ class MainActivity : Activity() {
             if (!Updater.isNewer(rel.version, appVersion())) {
                 AlertDialog.Builder(this)
                     .setTitle("已是最新版本")
-                    .setMessage("当前 ${appVersion()}，GitHub 上最新为 ${rel.tag}。")
+                    .setMessage("当前 ${appVersion()}，最新版本为 ${rel.tag}。")
                     .setPositiveButton("知道了", null)
                     .show()
                 return@check
@@ -2219,7 +2219,7 @@ class MainActivity : Activity() {
         box.addView(pct)
         box.addView(bar, lp(MATCH, WRAP).also { it.topMargin = dp(10) })
         box.addView(
-            tv("正在从 GitHub 下载 ${rel.tag}，请勿退出", 11.5f, C.muted),
+            tv("正在下载 ${rel.tag}，请勿退出", 11.5f, C.muted),
             lp(MATCH, WRAP).also { it.topMargin = dp(10) }
         )
 
