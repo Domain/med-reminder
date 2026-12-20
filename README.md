@@ -126,6 +126,8 @@ git tag -a v2.6 -m "记得吃药 v2.6" && git push origin v2.6 && git push gitea
 ```
 
 > Gitea Actions 需要该实例已注册并在线一个标签为 `ubuntu-latest` 的 `act_runner`（默认标签即可）。
+>
+> Gitea CI 针对国内网络做了适配：JDK 17 优先用预装，否则从清华 TUNA 镜像下载（不再依赖 `actions/setup-java`）；Gradle 发行包改走腾讯镜像。若整体访问仍慢，可在仓库 `设置 → Actions → Secrets` 添加 `CI_PROXY`（如 `http://192.168.31.77:7890`，runner 在容器里时不能写 `127.0.0.1`），工作流会让 curl、Gradle、sdkmanager 都走代理。
 
 > 产物是 debug 签名，证书固定为仓库内的 `android/keystore/debug.jks`（口令 `android`，**仅供调试**）。本地构建和 CI 共用这一份 key，所以任意两轮构建出来的包都能互相覆盖升级。该 key 与 1.0 / 1.1 版本同源（证书 SHA-256 `912f7cc6…a9945`），因此新包可直接覆盖安装旧版本、保留本地记录。上架应用商店请另外配置 release keystore 与 secrets。
 >

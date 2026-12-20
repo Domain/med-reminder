@@ -29,11 +29,77 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      # 可选：在 Gitea 仓库 Settings → Actions → Secrets 里加 CI_PROXY（如 http://192.168.31.77:7890）
+      - name: Configure proxy (optional)
+        env:
+          CI_PROXY: ${{ secrets.CI_PROXY }}
+        run: |
+          set -euo pipefail
+          P="$(printf '%s' "${CI_PROXY:-}" | tr -d '\r\n')"
+          if [ -z "$P" ]; then
+            echo "未配置 CI_PROXY，直连网络"
+            exit 0
+          fi
+          echo "已配置 CI 代理，后续下载与构建走代理"
+          for k in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do
+            echo "$k=$P" >> "$GITHUB_ENV"
+          done
+          NO="localhost,127.0.0.1,192.168.31.77,192.168.1.2"
+          echo "NO_PROXY=$NO" >> "$GITHUB_ENV"
+          echo "no_proxy=$NO" >> "$GITHUB_ENV"
+          # Java 不读环境变量里的代理，转成系统属性给 Gradle / sdkmanager 用
+          HOSTPORT="${P#*://}"
+          HOSTPORT="${HOSTPORT%%/*}"
+          HOSTPORT="${HOSTPORT##*@}"
+          PH="${HOSTPORT%%:*}"
+          PP="${HOSTPORT##*:}"
+          if [ -n "$PH" ] && [ -n "$PP" ] && [ "$PH" != "$PP" ]; then
+            echo "JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=$PH -Dhttp.proxyPort=$PP -Dhttps.proxyHost=$PH -Dhttps.proxyPort=$PP -Dhttp.nonProxyHosts=localhost|127.0.0.1|192.168.31.77|192.168.1.2" >> "$GITHUB_ENV"
+          fi
+
+      # 不再用 actions/setup-java（要从 GitHub 下 Temurin，国内容易超时）：
+      # 优先用预装 JDK 17，否则从清华 TUNA 镜像直下，支持代理
+      - name: Install JDK 17
+        run: |
+          set -euo pipefail
+          ver_major() { "$1" -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -1; }
+
+          JDK_HOME=""
+          if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] && [ "$(ver_major "$JAVA_HOME/bin/java")" = "17" ]; then
+            JDK_HOME="$JAVA_HOME"
+            echo "使用已配置的 JAVA_HOME: $JDK_HOME"
+          elif command -v java >/dev/null 2>&1 && [ "$(ver_major "$(command -v java)")" = "17" ]; then
+            JAVA_REAL="$(readlink -f "$(command -v java)")"
+            JDK_HOME="$(dirname "$(dirname "$JAVA_REAL")")"
+            echo "使用预装 JDK 17: $JDK_HOME"
+          fi
+
+          if [ -z "$JDK_HOME" ]; then
+            MIRROR="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/"
+            echo "未找到预装 JDK 17，从清华镜像下载: $MIRROR"
+            FILE="$(curl -fsSL --connect-timeout 20 --max-time 60 "$MIRROR" | grep -oE 'OpenJDK17U-jdk_x64_linux_hotspot_[0-9._]+\.tar\.gz' | sort -uV | tail -1)"
+            if [ -z "$FILE" ]; then
+              echo "无法从镜像获取 JDK 文件列表"; exit 1
+            fi
+            echo "下载 $FILE"
+            curl -fL --retry 3 --retry-delay 3 --connect-timeout 20 -o /tmp/jdk17.tar.gz "$MIRROR$FILE"
+            rm -rf "$HOME/jdk-17" && mkdir -p "$HOME/jdk-17"
+            tar -xzf /tmp/jdk17.tar.gz -C "$HOME/jdk-17" --strip-components=1
+            JDK_HOME="$HOME/jdk-17"
+            rm -f /tmp/jdk17.tar.gz
+          fi
+
+          echo "JAVA_HOME=$JDK_HOME" >> "$GITHUB_ENV"
+          echo "$JDK_HOME/bin" >> "$GITHUB_PATH"
+          "$JDK_HOME/bin/java" -version
+
+      # services.gradle.org 会 302 到 GitHub 下载，国内同样容易超时；Gitea 上改用腾讯镜像
+      - name: Use domestic Gradle mirror (Gitea only)
+        if: "!contains(github.server_url, 'github.com')"
+        run: |
+          set -euo pipefail
+          sed -i 's#https://services.gradle.org/distributions/gradle-8.7-bin.zip#https://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties
+          grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Install platform 34 and build-tools
         run: |
