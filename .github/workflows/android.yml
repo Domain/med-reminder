@@ -93,13 +93,27 @@ jobs:
           echo "$JDK_HOME/bin" >> "$GITHUB_PATH"
           "$JDK_HOME/bin/java" -version
 
-      # services.gradle.org 会 302 到 GitHub 下载，国内同样容易超时；Gitea 上改用腾讯镜像
-      - name: Use domestic Gradle mirror (Gitea only)
+      # services.gradle.org 会 302 到 GitHub 下载，国内容易超时；Gitea 上改用腾讯镜像 + 阿里云 Maven 镜像 + 放宽超时
+      - name: "Prepare Gradle (Gitea only, mirrors + timeout)"
         if: "!contains(github.server_url, 'github.com')"
         run: |
           set -euo pipefail
           sed -i 's#https://services.gradle.org/distributions/gradle-8.7-bin.zip#https://mirrors.cloud.tencent.com/gradle/gradle-8.7-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties
-          grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
+          sed -i 's#networkTimeout=10000#networkTimeout=120000#' android/gradle/wrapper/gradle-wrapper.properties
+          grep -E 'distributionUrl|networkTimeout' android/gradle/wrapper/gradle-wrapper.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/settings.gradle.kts')
+          s = p.read_text(encoding='utf-8')
+          mirrors = (
+              '        maven { url = uri("https://maven.aliyun.com/repository/google") }\n'
+              '        maven { url = uri("https://maven.aliyun.com/repository/public") }\n'
+              '        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }\n'
+          )
+          s = s.replace('    repositories {\n', '    repositories {\n' + mirrors)
+          p.write_text(s, encoding='utf-8')
+          print(s)
+          PY
 
       - name: Install platform 34 and build-tools
         run: |
@@ -137,11 +151,38 @@ jobs:
 
       - name: Run unit tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+        env:
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          if echo "$SERVER" | grep -q 'github.com'; then
+            ./gradlew --no-daemon --stacktrace testDebugUnitTest
+          else
+            # 国内网络偶发抖动：失败自动重试两次
+            for i in 1 2 3; do
+              ./gradlew --no-daemon --stacktrace testDebugUnitTest && exit 0
+              echo "测试第 $i 次失败"
+              [ "$i" = 3 ] && exit 1
+              sleep 15
+            done
+          fi
 
       - name: Assemble debug
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        env:
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          if echo "$SERVER" | grep -q 'github.com'; then
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          else
+            for i in 1 2 3; do
+              ./gradlew --no-daemon --stacktrace assembleDebug && exit 0
+              echo "打包第 $i 次失败"
+              [ "$i" = 3 ] && exit 1
+              sleep 15
+            done
+          fi
 
       - name: Collect APK
         id: apk
